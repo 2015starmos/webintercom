@@ -87,6 +87,8 @@
   #ring .act button { width:76px; height:76px; border-radius:50%; border:none; display:flex; align-items:center; justify-content:center; padding:0; }
   #ringNo { background:var(--warn); } #ringYes { background:var(--blue); }
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; } #ring .ava, #ring .edge { animation:none; } }
+  button.hang { background:#C0392B; border-color:#C0392B; color:#fff; animation: hangp 1s ease-in-out infinite; }
+  @keyframes hangp { 50% { opacity:.65; } }
 </style>
 </head>
 <body>
@@ -96,9 +98,9 @@
   <section id="vLogin" class="hide">
     <div class="card" style="display:flex;flex-direction:column;gap:12px;margin-top:32px">
       <h1>Intercom 通話</h1>
-      <div class="muted">用「員工ID」和「通話代碼」登入，大小寫要完全一樣。</div>
+      <div class="muted">用「員工ID」和「密碼」登入，大小寫要完全一樣。</div>
       <label class="f">員工ID<input id="inUid" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-      <label class="f">通話代碼<input id="inCode" type="password" autocomplete="current-password"></label>
+      <label class="f">密碼<input id="inCode" type="password" autocomplete="current-password"></label>
       <div class="muted">登入後 24 小時內，關掉網頁再打開都不用重新登入。</div>
       <button class="primary" id="btnLogin">登入</button>
       <div class="err" id="loginErr" role="alert"></div>
@@ -127,7 +129,7 @@
       <h2>我的帳號</h2>
       <div class="row between"><span>待機時被呼叫會響（推播）</span><button class="small" id="btnPush">開啟</button></div>
       <div class="muted" id="pushState"></div>
-      <div class="row between"><span>通話代碼</span><button class="small" id="btnCode">變更</button></div>
+      <div class="row between"><span>登入密碼</span><button class="small" id="btnCode">變更</button></div>
       <div class="row between"><span>測試鈴聲和震動</span><button class="small" id="btnTestRing">試響一次</button></div>
       <button id="btnLogout">登出</button>
       <div class="ok" id="acctMsg" role="status"></div>
@@ -172,6 +174,8 @@
       </div>
       <button class="ptt" id="btnTalk"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg><span id="talkText">按住說話</span><small id="talkSub"></small></button>
       <button id="btnKey" aria-pressed="false" class="row between"><span>耳機按鍵說話（按一下開麥、再按一下關）</span><b id="keyText">關</b></button>
+      <button id="btnWake" aria-pressed="true" class="row between"><span>螢幕保持亮著（不會自動鎖屏，才不會斷線）</span><b id="wakeText">開</b></button>
+      <div class="muted" style="font-size:13px">沒按「離開通話」前，關掉或被系統關掉的 App 再打開會自動回到通話，隨時可以被呼叫。</div>
     </div>
 
     <div class="stat"><span id="stQ">品質 —</span><span id="stNet">遺失 —・延遲 —</span></div>
@@ -254,6 +258,7 @@ async function login(uid, code, remember) {
   if (params.get('mode') === 'monitor' && params.get('group')) startCall([], [params.get('group')]);
   else if (params.get('group') && params.get('ring')) { const g = gInfo(params.get('group')); history.replaceState({}, '', location.pathname); showIncoming({ fromName: params.get('from') || '有人', groupId: params.get('group'), groupName: g ? g.name : '', kind: 'ring', silent: true }); }
   else if (params.get('group')) startCall([params.get('group')], []);
+  else { const sv = savedInCall(); if (sv && ((sv.j || []).length || (sv.m || []).length)) { await startCall(sv.j || [], sv.m || []); if (S.peer) toast(S.ctx && S.ctx.state !== 'running' ? '已自動回到通話：點一下畫面就會有聲音' : '已自動回到通話，隨時可以被呼叫'); else clearInCall(); } }
 }
 function renderAccount() {
   const p = !('Notification' in window) ? 'unsupported' : Notification.permission;
@@ -278,9 +283,9 @@ $('btnStart').onclick = () => {
   startCall(j, m);
 };
 $('btnCode').onclick = async () => {
-  const nc = prompt('輸入新的通話代碼（至少 4 個字，大小寫有分）');
+  const nc = prompt('輸入新的密碼（至少 4 個字，大小寫有分）');
   if (!nc) return;
-  try { await api('c_setcode', { newCode: nc }); S.code = nc.trim(); if (store.get('ic_code')) store.set('ic_code', S.code); $('acctMsg').textContent = '通話代碼已變更'; }
+  try { await api('c_setcode', { newCode: nc }); S.code = nc.trim(); if (store.get('ic_code')) store.set('ic_code', S.code); $('acctMsg').textContent = '密碼已變更'; }
   catch (e) { $('acctMsg').textContent = e.message; }
 };
 
@@ -311,7 +316,8 @@ $('btnPush').onclick = () => refreshPushToken(true);
 /* ---------------- 音訊 ---------------- */
 async function ensureAudio(needMic) {
   if (!S.ctx) S.ctx = new (window.AudioContext || window.webkitAudioContext)();
-  if (S.ctx.state === 'suspended') await S.ctx.resume();
+  // 沒有點過畫面時 resume 會一直等，所以只等 1 秒；之後點一下畫面就會有聲音
+  if (S.ctx.state === 'suspended') await Promise.race([S.ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
   if (!S.silent) S.silent = S.ctx.createMediaStreamDestination().stream;
   if (needMic && !S.local) {
     S.local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -453,6 +459,7 @@ async function startCall(joinIds, monIds) {
   buildControls(); renderStrips(); applyTalk();
   show('vCall');
   startKeepAlive();
+  saveInCall(); renderWake(); requestWake();
   await tick();
   S.tickTimer = setInterval(tick, (S.info.syncSec || 5) * 1000);
   S.meterTimer = setInterval(meters, 100);
@@ -525,7 +532,8 @@ function nameOf(uid) { for (const g of S.info.groups.concat(S.info.monitorable))
 function onSignal(uid, d) {
   if (!d || typeof d !== 'object') return;
   if (d.t === 'ring') showIncoming({ fromUid: uid, fromName: d.name || nameOf(uid), groupId: d.group, groupName: d.group && gInfo(d.group) ? gInfo(d.group).name : '', kind: 'ring' });
-  if (d.t === 'ringAns') toast((d.name || nameOf(uid)) + (d.ok ? ' 已接聽' : d.timeout ? ' 沒有接' : ' 拒絕了'));
+  if (d.t === 'ringAns') { setCalling(uid, false); toast((d.name || nameOf(uid)) + (d.ok ? ' 已接聽' : d.timeout ? ' 沒有接' : ' 拒絕了')); }
+  if (d.t === 'ringCancel' && incoming && (!incoming.fromUid || incoming.fromUid === uid)) { incoming = null; endRing(); stopRinging(); toast((d.name || nameOf(uid)) + ' 已掛斷'); }
   if (d.t === 'ifb') {
     S.ifbFrom = d.on ? uid : (S.ifbFrom === uid ? null : S.ifbFrom);
     $('ifbBanner').classList.toggle('hide', !S.ifbFrom);
@@ -605,7 +613,7 @@ async function answer(ok, timeout) {
   if (!ok || !c.groupId) return;
   if (!S.info.groups.some((g) => g.id === c.groupId)) return toast('你不在這個群組，無法加入');
   if (!S.peer) return startCall([c.groupId], []);
-  if (S.joined.indexOf(c.groupId) < 0) { S.joined.push(c.groupId); S.target.add(c.groupId); buildControls(); renderStrips(); tick(); }
+  if (S.joined.indexOf(c.groupId) < 0) { S.joined.push(c.groupId); S.target.add(c.groupId); buildControls(); renderStrips(); saveInCall(); tick(); }
   toast('已接聽 ' + (c.fromName || ''));
 }
 $('ringYes').onclick = () => answer(true);
@@ -619,11 +627,28 @@ function stopRinging() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.info) stopRinging(); });
 
+/* 呼叫中：按鈕變成「掛斷」，對方接、拒絕、沒接或 30 秒到了就恢復 */
+S.calling = {};
+function setCalling(uid, on) {
+  if (S.calling[uid]) clearTimeout(S.calling[uid].timer);
+  if (on) S.calling[uid] = { gid: on, timer: setTimeout(() => { delete S.calling[uid]; renderPeers(); }, 30000) }; else delete S.calling[uid];
+  renderPeers();
+}
+function hangup(uid) {
+  const c = S.calling[uid]; if (!c) return;
+  const p = Object.values(onlinePeers()).find((x) => x.uid === uid);
+  if (p) sendSignal(p, { t: 'ringCancel', name: S.info.me.name });
+  api('c_cancel', { targetUid: uid, groupId: c.gid }).catch(() => {});
+  setCalling(uid, false);
+  toast('已掛斷，不再呼叫 ' + nameOf(uid));
+}
 function ring(uid) {
+  if (S.calling[uid]) return hangup(uid);
   const p = Object.values(onlinePeers()).find((x) => x.uid === uid);
   const gid = S.joined.find((g) => ((gInfo(g) || {}).members || []).some((m) => m.uid === uid));
+  setCalling(uid, gid || true);
   if (p) sendSignal(p, { t: 'ring', group: gid, name: S.info.me.name });
-  toast('正在呼叫 ' + nameOf(uid) + '，對方手機會響鈴約 25 秒');
+  toast('正在呼叫 ' + nameOf(uid) + '…（再按「掛斷」可以取消）');
   // 同時送來電式推播（每 4 秒一次）：iPhone 靠系統通知才會震動；不在線的人靠推播叫醒
   if (gid) api('c_notify', { kind: 'ring', groupId: gid, targetUid: uid }).then((r) => { if (!p && !r.sent) toast(nameOf(uid) + ' 沒有開推播，無法叫醒'); }).catch(() => {});
 }
@@ -751,14 +776,14 @@ function renderPeers() {
     const conn = c ? (c.gain ? '' : '連線中') : (p.groups.every((g) => isLarge(g)) ? '對講機' : '連線中');
     return '<div class="peer"><div class="n"><b>' + esc(p.name) + '</b><small>' + esc(p.job || '') + (conn ? '・' + conn : '') + '</small></div>' +
       '<div class="meter"><i data-m="' + esc(p.peerId) + '"></i></div>' +
-      '<button class="small" data-ring="' + esc(p.uid) + '" aria-label="呼叫 ' + esc(p.name) + '">呼叫</button>' +
+      (S.calling[p.uid] ? '<button class="small hang" data-ring="' + esc(p.uid) + '" aria-label="掛斷對 ' + esc(p.name) + ' 的呼叫">掛斷</button>' : '<button class="small" data-ring="' + esc(p.uid) + '" aria-label="呼叫 ' + esc(p.name) + '">呼叫</button>') +
       (canIfb && S.joined.length ? '<button class="small ifb' + (S.ifbTo && S.ifbTo.uid === p.uid ? ' on' : '') + '" data-ifb="' + esc(p.uid) + '" aria-label="按住私下對 ' + esc(p.name) + ' 說話">私下</button>' : '') + '</div>';
   }).join('');
   const on = new Set(list.map((p) => p.uid));
   const off = []; const seen = {};
   S.joined.forEach((gid) => ((gInfo(gid) || {}).members || []).forEach((m) => { if (m.uid !== S.uid && !on.has(m.uid) && !seen[m.uid]) { seen[m.uid] = 1; off.push(m); } }));
   $('offBox').classList.toggle('hide', !off.length);
-  $('offline').innerHTML = off.map((m) => '<div class="peer"><div class="n"><b>' + esc(m.name) + '</b><small>' + esc(m.job || '') + '</small></div><div style="flex:1"></div><button class="small" data-ring="' + esc(m.uid) + '">推播呼叫</button></div>').join('');
+  $('offline').innerHTML = off.map((m) => '<div class="peer"><div class="n"><b>' + esc(m.name) + '</b><small>' + esc(m.job || '') + '</small></div><div style="flex:1"></div>' + (S.calling[m.uid] ? '<button class="small hang" data-ring="' + esc(m.uid) + '">掛斷</button>' : '<button class="small" data-ring="' + esc(m.uid) + '">推播呼叫</button>') + '</div>').join('');
 }
 function renderTalk() {
   const b = $('btnTalk'), live = isLive(), ifb = !!S.ifbTo;
@@ -798,6 +823,31 @@ function meters() {
   const s = Math.floor((Date.now() - S.timerStart) / 1000);
   $('callTimer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 }
+
+/* ---------------- 待命：螢幕常亮、自動回到通話、離開前提醒 ---------------- */
+let wakeLock = null;
+S.wakeOn = store.get('ic_wake') !== '0';
+async function requestWake() {
+  if (!S.wakeOn || !S.peer || document.hidden || !('wakeLock' in navigator)) return;
+  try { if (!wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) {}
+}
+function releaseWake() { if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; } }
+function renderWake() { $('wakeText').textContent = S.wakeOn ? '開' : '關'; $('btnWake').setAttribute('aria-pressed', String(S.wakeOn)); if (!('wakeLock' in navigator)) $('wakeText').textContent = '此瀏覽器不支援'; }
+$('btnWake').onclick = () => { S.wakeOn = !S.wakeOn; store.set('ic_wake', S.wakeOn ? '1' : '0'); if (S.wakeOn) requestWake(); else releaseWake(); renderWake(); };
+function saveInCall() { if (S.uid) store.set('ic_incall_' + S.uid, JSON.stringify({ j: S.joined, m: S.monitorIds })); }
+function clearInCall() { if (S.uid) store.del('ic_incall_' + S.uid); }
+function savedInCall() { try { return JSON.parse(store.get('ic_incall_' + S.uid) || 'null'); } catch (e) { return null; } }
+// 從背景回來：重新拿螢幕常亮、恢復聲音、檢查連線
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !S.peer) return;
+  requestWake();
+  if (S.ctx && S.ctx.state !== 'running') S.ctx.resume().catch(() => {});
+  if (S.keepAlive) S.keepAlive.play().catch(() => {});
+  if (S.peer.disconnected && !S.peer.destroyed) { try { S.peer.reconnect(); } catch (e) {} }
+  tick();
+});
+// 通話中關分頁或重新整理前先提醒（iPhone 滑掉 App 不會跳這個，但再打開會自動回到通話）
+window.addEventListener('beforeunload', (e) => { if (S.peer && S.joined.length) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------------- 耳機按鍵（Media Session） ---------------- */
 function startKeepAlive() {
@@ -866,11 +916,12 @@ async function leave() {
   S.peer = null;
   if (S.joined.length) api('c_leave').catch(() => {});
   if (S.keepAlive) S.keepAlive.pause();
+  clearInCall(); releaseWake();
   S.joined = []; S.monitorIds = []; S.rosters = {}; S.broadcast = null; S.forcedMute = false; S.keyLatched = false;
   show('vHome');
 }
 window.addEventListener('pagehide', () => { if (S.joined.length && navigator.sendBeacon) navigator.sendBeacon(API_URL, new Blob([JSON.stringify({ api: 'c_leave', uid: S.uid, code: S.code })], { type: 'text/plain' })); });
-document.addEventListener('click', () => { if (S.ctx && S.ctx.state === 'suspended') S.ctx.resume(); });
+document.addEventListener('click', () => { if (S.ctx && S.ctx.state === 'suspended') S.ctx.resume(); if (S.peer && S.keepAlive && S.keepAlive.paused) S.keepAlive.play().catch(() => {}); if (S.peer) requestWake(); });
 if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => { const d = e.data || {}; if (d.type === 'open' && d.group && S.info) { if (d.ring) { const g = gInfo(d.group); showIncoming({ fromName: d.from || '有人', groupId: d.group, groupName: g ? g.name : '', kind: 'ring', silent: true }); } else if (!S.peer) startCall([d.group], []); } });
 
 /* ---------------- 啟動 ---------------- */
