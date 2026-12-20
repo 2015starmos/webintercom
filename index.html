@@ -153,6 +153,7 @@
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
       <h2>我的帳號</h2>
       <div class="row between"><span>待機時被呼叫會響（推播）</span><button class="small" id="btnPush">開啟</button></div>
+      <div class="row between"><span>測試推播<small class="muted" style="display:block">按下後 5 秒內把手機鎖屏，看會不會跳通知、震動</small></span><button class="small" id="btnPushTest">測試</button></div>
       <div class="muted" id="pushState"></div>
       <div class="row between"><span>登入密碼</span><button class="small" id="btnCode">變更</button></div>
       <div class="row between"><span>測試鈴聲和震動</span><button class="small" id="btnTestRing">試響一次</button></div>
@@ -349,6 +350,12 @@ async function refreshPushToken(ask) {
   renderAccount();
 }
 $('btnPush').onclick = () => refreshPushToken(true);
+$('btnPushTest').onclick = async () => {
+  $('btnPushTest').disabled = true; $('acctMsg').textContent = '5 秒後送出，現在可以鎖屏…';
+  try { await api('c_pushtest'); $('acctMsg').textContent = '✓ 推播已送出，手機應該有跳通知'; }
+  catch (e) { $('acctMsg').textContent = '✗ ' + e.message; }
+  $('btnPushTest').disabled = false;
+};
 
 /* ---------------- 音訊 ---------------- */
 async function ensureAudio(needMic) {
