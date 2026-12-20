@@ -73,20 +73,36 @@
   .stat { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); font-family:"JetBrains Mono",Consolas,monospace; }
   details summary { cursor:pointer; color:var(--muted); font-size:13px; min-height:36px; display:flex; align-items:center; }
   /* 來電畫面 */
-  #ring { position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; align-items:center; background:#0B0E13; color:var(--text); text-align:center; padding:calc(48px + env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom)); }
-  #ring .top { font-size:14px; color:var(--muted); }
-  #ring .who { font-size:34px; font-weight:700; margin-top:10px; }
-  #ring .grp { font-size:17px; color:var(--muted); margin-top:4px; }
-  #ring .ava { width:120px; height:120px; border-radius:50%; background:var(--brand); color:#1A1205; font-size:48px; font-weight:700; display:flex; align-items:center; justify-content:center; margin-top:40px; box-shadow:0 0 0 0 rgba(242,169,0,.6); animation:pulse 1.4s ease-out infinite; }
-  @keyframes pulse { to { box-shadow:0 0 0 36px rgba(242,169,0,0); } }
-  #ring .edge { position:absolute; inset:0; border:6px solid var(--brand); pointer-events:none; animation:edge .5s steps(1) infinite; }
-  @keyframes edge { 50% { border-color:transparent; } }
-  #ring .info { margin-top:28px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px; font-size:13px; color:var(--muted); max-width:340px; }
-  #ring .acts { margin-top:auto; display:flex; justify-content:space-around; width:100%; max-width:340px; }
-  #ring .act { display:flex; flex-direction:column; align-items:center; gap:8px; font-size:15px; }
-  #ring .act button { width:76px; height:76px; border-radius:50%; border:none; display:flex; align-items:center; justify-content:center; padding:0; }
-  #ringNo { background:var(--warn); } #ringYes { background:var(--blue); }
-  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } #ring .ava, #ring .edge { animation:none; } }
+  /* 來電：整個畫面黃紅交替閃，像警示燈 */
+  #ring { position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; align-items:center; color:#fff; text-align:center; overflow:hidden;
+    padding:calc(22px + env(safe-area-inset-top)) 18px calc(30px + env(safe-area-inset-bottom)); background:#E5484D; animation:strobe .8s steps(1) infinite; }
+  @keyframes strobe { 0% { background:#FFFFFF; } 25% { background:#E5484D; } 50% { background:#FFFFFF; } 75% { background:#F2A900; } }
+  #ring > * { position:relative; z-index:1; }
+  #ring .edge { position:absolute; inset:0; z-index:0; border:14px solid #E5484D; pointer-events:none; animation:edge .3s steps(1) infinite; }
+  @keyframes edge { 50% { border-color:#0B0E13; } }
+  #ring .top, #ring .elapsed { box-shadow:0 0 0 2px #0B0E13; }
+  #ring .badge { display:inline-flex; align-items:center; gap:8px; background:#0B0E13; color:#fff; font-size:26px; font-weight:900; letter-spacing:3px; padding:10px 26px; border-radius:999px; border:3px solid #fff; animation:zoom .6s ease-in-out infinite; }
+  @keyframes zoom { 50% { transform:scale(1.08); } }
+  #ring .top { font-size:15px; font-weight:700; color:#0B0E13; margin-top:12px; background:rgba(255,255,255,.85); border-radius:8px; padding:2px 10px; }
+  #ring .who { font-size:60px; line-height:1.1; font-weight:900; margin-top:10px; color:#fff; -webkit-text-stroke:2px #0B0E13; paint-order:stroke fill; text-shadow:0 4px 0 #0B0E13, 0 0 24px rgba(0,0,0,.5); word-break:break-all; }
+  #ring .calling { font-size:24px; font-weight:900; color:#0B0E13; background:#fff; border:3px solid #0B0E13; border-radius:10px; padding:2px 16px; margin-top:8px; }
+  #ring .grp { display:inline-block; margin-top:10px; font-size:22px; font-weight:900; color:#fff; background:#0B0E13; border-radius:10px; padding:6px 16px; border:2px solid #fff; }
+  #ring .grp:empty { display:none; }
+  #ring .avaw { position:relative; width:150px; height:150px; margin-top:26px; }
+  #ring .avaw i { position:absolute; inset:0; border-radius:50%; border:6px solid #0B0E13; animation:ripple 1.2s ease-out infinite; }
+  #ring .avaw i:nth-child(2) { animation-delay:.4s; } #ring .avaw i:nth-child(3) { animation-delay:.8s; }
+  @keyframes ripple { from { transform:scale(1); opacity:1; } to { transform:scale(2.3); opacity:0; } }
+  #ring .ava { position:absolute; inset:0; border-radius:50%; background:#0B0E13; color:#fff; border:6px solid #fff; font-size:70px; font-weight:900; display:flex; align-items:center; justify-content:center; animation:shake .8s ease-in-out infinite; }
+  @keyframes shake { 0%,100% { transform:rotate(0); } 10%,30%,50%,70% { transform:rotate(-12deg); } 20%,40%,60% { transform:rotate(12deg); } 80% { transform:rotate(0); } }
+  #ring .elapsed { margin-top:22px; font-size:18px; font-weight:800; color:#0B0E13; background:rgba(255,255,255,.85); border-radius:8px; padding:2px 12px; font-variant-numeric:tabular-nums; }
+  #ring .info { margin-top:10px; background:#0B0E13; border:2px solid #fff; border-radius:12px; padding:8px 14px; font-size:15px; font-weight:700; color:#fff; max-width:340px; }
+  #ring .acts { margin-top:auto; display:flex; justify-content:space-around; width:100%; max-width:380px; }
+  #ring .act { display:flex; flex-direction:column; align-items:center; gap:8px; font-size:22px; font-weight:900; color:#0B0E13; }
+  #ring .act span { background:#fff; border:2px solid #0B0E13; border-radius:8px; padding:0 12px; }
+  #ring .act button { width:100px; height:100px; border-radius:50%; border:5px solid #0B0E13; outline:3px solid #fff; display:flex; align-items:center; justify-content:center; padding:0; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+  #ringNo { background:#B3161B; } #ringYes { background:#178A4C; animation:bounce .7s ease-in-out infinite; }
+  @keyframes bounce { 0%,100% { transform:translateY(0) scale(1); box-shadow:0 0 0 0 rgba(255,255,255,.9); } 50% { transform:translateY(-10px) scale(1.08); box-shadow:0 0 0 18px rgba(255,255,255,0); } }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } #ring, #ring .ava, #ring .edge, #ring .badge, #ring .avaw i, #ringYes { animation:none; } #ring { background:#E5484D; } }
   button.hang { background:#C0392B; border-color:#C0392B; color:#fff; animation: hangp 1s ease-in-out infinite; }
   @keyframes hangp { 50% { opacity:.65; } }
 </style>
@@ -104,7 +120,15 @@
       <div class="muted">登入後 24 小時內，關掉網頁再打開都不用重新登入。</div>
       <button class="primary" id="btnLogin">登入</button>
       <div class="err" id="loginErr" role="alert"></div>
-      <div class="muted" style="text-align:center">還沒有帳號？<a href="register.html" style="color:#9CC8FF">申請註冊</a></div>
+      <div class="muted" style="text-align:center">還沒有帳號？<a href="register.html" style="color:#9CC8FF">申請註冊</a>　｜　<a href="#" id="lnkForgot" style="color:#9CC8FF">忘記密碼？</a></div>
+      <div id="forgotBox" class="hide" style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:12px">
+        <div class="muted">送出後，你的公司管理員或系統管理員確認是你本人，會幫你重設密碼並告訴你新密碼。</div>
+        <label class="f">員工ID<input id="fgUid" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+        <label class="f">姓名<input id="fgName" autocomplete="name"></label>
+        <label class="f">聯絡方式（手機或分機）<input id="fgContact" autocomplete="tel"></label>
+        <button id="fgSend">送出忘記密碼申請</button>
+        <div class="muted" id="fgMsg" role="status" style="color:#9CC8FF"></div>
+      </div>
     </div>
   </section>
 
@@ -131,6 +155,7 @@
       <div class="muted" id="pushState"></div>
       <div class="row between"><span>登入密碼</span><button class="small" id="btnCode">變更</button></div>
       <div class="row between"><span>測試鈴聲和震動</span><button class="small" id="btnTestRing">試響一次</button></div>
+      <div class="row between"><span>來電時閃光燈閃爍<small class="muted" id="torchNote" style="display:block"></small></span><button class="small" id="btnTorch" aria-pressed="false">開啟</button></div>
       <button id="btnLogout">登出</button>
       <div class="ok" id="acctMsg" role="status"></div>
     </div>
@@ -190,14 +215,17 @@
 
 <div id="ring" class="hide" role="alertdialog" aria-labelledby="ringWho" aria-describedby="ringGrp">
   <div class="edge" aria-hidden="true"></div>
+  <div class="badge" id="ringBadge">📞 來電呼叫</div>
   <div class="top" id="ringTop">Intercom 呼叫</div>
   <div class="who" id="ringWho"></div>
+  <div class="calling" id="ringCalling">正在呼叫你！</div>
   <div class="grp" id="ringGrp"></div>
-  <div class="ava" id="ringAva" aria-hidden="true"></div>
+  <div class="avaw" aria-hidden="true"><i></i><i></i><i></i><div class="ava" id="ringAva"></div></div>
+  <div class="elapsed" id="ringElapsed" aria-hidden="true"></div>
   <div class="info" id="ringInfo">接聽會加入這個群組並開始通話</div>
   <div class="acts">
-    <div class="act"><button id="ringNo" aria-label="拒絕"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1A0F05" stroke-width="2.4" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button><span>拒絕</span></div>
-    <div class="act"><button id="ringYes" aria-label="接聽"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#06121F" stroke-width="2.2" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg></button><span>接聽</span></div>
+    <div class="act"><button id="ringNo" aria-label="拒絕"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button><span>拒絕</span></div>
+    <div class="act"><button id="ringYes" aria-label="接聽"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg></button><span>接聽</span></div>
   </div>
 </div>
 
@@ -261,6 +289,7 @@ async function login(uid, code, remember) {
   else { const sv = savedInCall(); if (sv && ((sv.j || []).length || (sv.m || []).length)) { await startCall(sv.j || [], sv.m || []); if (S.peer) toast(S.ctx && S.ctx.state !== 'running' ? '已自動回到通話：點一下畫面就會有聲音' : '已自動回到通話，隨時可以被呼叫'); else clearInCall(); } }
 }
 function renderAccount() {
+  renderTorch();
   const p = !('Notification' in window) ? 'unsupported' : Notification.permission;
   $('btnPush').textContent = p === 'granted' ? '重新登記' : '開啟';
   $('pushState').textContent = !S.cfg.firebase ? '管理員尚未設定推播。' : p === 'unsupported' ? '這個瀏覽器不支援推播（iPhone 請先加入主畫面，再從主畫面開啟）。' : p === 'granted' ? '已開啟：待機時有人呼叫，手機會跳通知並震動。' : p === 'denied' ? '你封鎖了通知，請到瀏覽器設定打開。' : '尚未開啟。';
@@ -273,6 +302,13 @@ $('btnLogin').onclick = async () => {
   $('btnLogin').disabled = false;
 };
 $('inCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnLogin').click(); });
+$('lnkForgot').onclick = (e) => { e.preventDefault(); const b = $('forgotBox'); b.classList.toggle('hide'); if (!b.classList.contains('hide')) { $('fgUid').value = $('inUid').value.trim(); $('fgUid').focus(); } };
+$('fgSend').onclick = async () => {
+  $('fgSend').disabled = true; $('fgMsg').textContent = '';
+  try { const r = await api('c_forgot', { uid: $('fgUid').value.trim(), name: $('fgName').value.trim(), contact: $('fgContact').value.trim() }); $('fgMsg').textContent = r.msg; }
+  catch (e) { $('fgMsg').textContent = e.message; }
+  $('fgSend').disabled = false;
+};
 $('btnLogout').onclick = () => { store.del('ic_uid'); store.del('ic_code'); store.del('ic_exp'); location.href = location.pathname; };
 $('btnStart').onclick = () => {
   const j = [...document.querySelectorAll('[data-join]:checked')].map((x) => x.dataset.join);
@@ -576,6 +612,37 @@ async function startRingtone() {
 }
 function stopRingtone() { if (ringSrc) { try { ringSrc.stop(); } catch (e) {} ringSrc = null; } }
 
+/* 來電閃光燈：用後鏡頭的補光燈一直閃（Android Chrome 才有；iPhone 網頁不能控制閃光燈） */
+S.torchOn = store.get('ic_torch') === '1';
+const TORCH_OK = !IS_IOS && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+async function torchStart() {
+  if ((!S.torchOn && !S.torchTest) || !TORCH_OK || S.torch) return;
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+    const tr = st.getVideoTracks()[0]; const cap = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+    if (!cap.torch) { st.getTracks().forEach((t) => t.stop()); return false; }
+    if (!incoming && !S.torchTest) { st.getTracks().forEach((t) => t.stop()); return; }
+    S.torch = { st, tr, on: false };
+    S.torchTimer = setInterval(() => { if (!S.torch) return; S.torch.on = !S.torch.on; tr.applyConstraints({ advanced: [{ torch: S.torch.on }] }).catch(() => {}); }, 250);
+    return true;
+  } catch (e) { return false; }
+}
+function torchStop() {
+  clearInterval(S.torchTimer); const t = S.torch; S.torch = null;
+  if (t) { try { t.tr.applyConstraints({ advanced: [{ torch: false }] }); } catch (e) {} setTimeout(() => t.st.getTracks().forEach((x) => x.stop()), 100); }
+}
+function renderTorch() {
+  $('btnTorch').textContent = !TORCH_OK ? '不支援' : S.torchOn ? '已開啟' : '開啟'; $('btnTorch').disabled = !TORCH_OK; $('btnTorch').setAttribute('aria-pressed', String(S.torchOn));
+  $('torchNote').textContent = IS_IOS ? 'iPhone 網頁不能控制閃光燈，請改開 iPhone 的「LED 閃光燈提示」（設定 → 輔助使用 → 音訊與視覺）' : 'Android 用 Chrome 才有，第一次會問相機權限（只用補光燈，不會拍照）';
+}
+$('btnTorch').onclick = async () => {
+  if (S.torchOn) { S.torchOn = false; store.set('ic_torch', '0'); torchStop(); return renderTorch(); }
+  S.torchTest = true; const ok = await torchStart(); S.torchTest = false;
+  if (ok) { S.torchOn = true; store.set('ic_torch', '1'); toast('閃光燈會閃 2 秒做測試'); setTimeout(torchStop, 2000); }
+  else toast('這支手機的瀏覽器不能控制閃光燈，或你沒有允許相機權限');
+  renderTorch();
+};
+
 function bellRing() {
   try {
     if (!S.ctx) S.ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -597,8 +664,15 @@ function showIncoming(c) {
   $('ringGrp').textContent = c.groupName || (g ? g.name : '');
   $('ringAva').textContent = (c.fromName || '?').slice(0, 1);
   $('ringInfo').textContent = c.kind === 'test' ? '這是測試，按哪個都會結束' : (S.peer && S.joined.indexOf(c.groupId) >= 0) ? '你已經在這個群組裡，接聽後直接說話' : '接聽會加入這個群組並開始通話';
+  $('ringBadge').textContent = c.kind === 'test' ? '🔔 測試鈴聲' : c.kind === 'ifb' ? '🎧 私下呼叫' : '📞 來電呼叫';
+  $('ringCalling').textContent = c.kind === 'test' ? '這是測試' : c.kind === 'ifb' ? '想私下跟你說話！' : '正在呼叫你！';
   $('ring').classList.remove('hide');
   clearInterval(ringTimer); clearTimeout(ringStop);
+  // 已響多久＋分頁標題閃爍，切到別的分頁也看得到
+  clearInterval(S.ringClock); const t0 = Date.now(); S.titleBak = S.titleBak || document.title;
+  const tick1 = () => { const sec = Math.floor((Date.now() - t0) / 1000); $('ringElapsed').textContent = '已響 ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); document.title = sec % 2 ? S.titleBak : '📞 ' + (c.fromName || '有人') + ' 呼叫你'; };
+  tick1(); S.ringClock = setInterval(tick1, 1000);
+  if (c.kind !== 'test' || S.torchOn) torchStart();
   if (!c.silent) { startRingtone(); vibrate([1200, 800]); S.vibTimer = setInterval(() => vibrate([1200, 800]), 2000); }
   ringStop = setTimeout(() => answer(false, true), 180000);
   $('ringYes').focus();
@@ -618,7 +692,7 @@ async function answer(ok, timeout) {
 }
 $('ringYes').onclick = () => answer(true);
 $('ringNo').onclick = () => answer(false);
-function endRing() { stopRingtone(); clearInterval(S.vibTimer); clearInterval(ringTimer); clearTimeout(ringStop); ringTimer = null; if (navigator.vibrate) navigator.vibrate(0); $('ring').classList.add('hide'); }
+function endRing() { torchStop(); clearInterval(S.ringClock); if (S.titleBak) { document.title = S.titleBak; S.titleBak = null; } stopRingtone(); clearInterval(S.vibTimer); clearInterval(ringTimer); clearTimeout(ringStop); ringTimer = null; if (navigator.vibrate) navigator.vibrate(0); $('ring').classList.add('hide'); }
 $('btnTestRing').onclick = () => showRing('這是測試呼叫');
 /* 接起來了：通知停止響鈴、清掉通知列的呼叫 */
 function stopRinging() {
