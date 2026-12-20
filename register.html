@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0E13">
+<title>申請 Intercom 帳號</title>
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root { --brand:#F2A900; --bg:#0B0E13; --panel:#161B22; --line:#262D38; --line2:#2B3340; --text:#E6EAF0; --muted:#9AA4B2; --blue:#5AA9FF; --warn:#FF8A3D; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; min-height:100%; background:var(--bg); color:var(--text); font:15px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif; }
+  .app { max-width:520px; margin:0 auto; padding:calc(18px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:12px; }
+  h1 { margin:0; font-size:24px; } h2 { margin:0; font-size:17px; }
+  .muted { color:var(--muted); font-size:13px; }
+  label.f { display:flex; flex-direction:column; gap:5px; font-size:13px; color:var(--muted); }
+  label.f b { color:var(--warn); font-weight:400; }
+  input, select, textarea, button { font:inherit; font-size:16px; color:var(--text); background:#1E2530; border:1px solid var(--line2); border-radius:10px; min-height:46px; padding:0 12px; }
+  textarea { padding:10px 12px; min-height:80px; resize:vertical; }
+  button { cursor:pointer; }
+  button:disabled { color:#6B7480; cursor:not-allowed; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  .primary { background:var(--brand); border-color:var(--brand); color:#1A1205; font-weight:700; }
+  .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .err { color:#FFB38A; font-size:14px; }
+  .brand { display:flex; gap:10px; align-items:center; }
+  .logo { width:44px; height:44px; border-radius:10px; background:var(--brand); color:#0F1217; font-weight:700; font-size:18px; display:flex; align-items:center; justify-content:center; overflow:hidden; flex:none; }
+  .logo img { width:100%; height:100%; object-fit:contain; background:#fff; }
+  .steps { display:flex; gap:8px; }
+  .chip { flex:1; border:1px solid var(--line2); border-radius:10px; padding:10px; text-align:center; }
+  .chip.ok { border-color:#2D5A8C; background:#10233A; color:#CFE4FF; }
+  .chip.bad { border-color:var(--warn); background:#3A1E14; color:#FFD2B8; }
+  .chip small { display:block; color:var(--muted); font-size:12px; }
+  a { color:#9CC8FF; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div>
+    <h1>申請 Intercom 帳號</h1>
+    <div class="muted">送出後要等管理員核准，核准後才能登入。</div>
+  </div>
+
+  <!-- 1. 公司註冊代碼 -->
+  <section class="card" id="sCode">
+    <h2>1. 輸入公司註冊代碼</h2>
+    <div class="muted">向你們公司的管理員索取 6 碼的「公司註冊代碼」。</div>
+    <label class="f">公司註冊代碼<input id="regCode" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12"></label>
+    <button class="primary" id="btnCode">下一步</button>
+    <div class="err" id="codeErr" role="alert"></div>
+  </section>
+
+  <!-- 2. 申請資料 -->
+  <form class="card" id="sForm" hidden novalidate>
+    <div class="brand"><div class="logo" id="logo"></div><div><h2 id="coName"></h2><div class="muted">2. 填寫申請資料（<b style="color:var(--warn);font-weight:400">*</b> 必填）</div></div></div>
+    <label class="f">姓名 <b>*</b><input id="name" autocomplete="name" maxlength="30"></label>
+    <label class="f">員工ID（登入帳號）<b>*</b><input id="uid" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" maxlength="30"><span class="muted">3～30 個英文、數字或 _ . -，大小寫有分，登入時要打一模一樣。</span></label>
+    <div class="grid2">
+      <label class="f">通話代碼（密碼）<b>*</b><input id="code" type="password" autocomplete="new-password" maxlength="40"></label>
+      <label class="f">再輸入一次 <b>*</b><input id="code2" type="password" autocomplete="new-password" maxlength="40"></label>
+    </div>
+    <span class="muted" style="margin-top:-6px">至少 6 個字，大小寫有分。</span>
+    <div class="grid2">
+      <label class="f">部門<select id="dept"></select></label>
+      <label class="f">職務<input id="job" list="jobs" maxlength="20"><datalist id="jobs"><option value="導播"><option value="攝影"><option value="音控"><option value="記者"><option value="工程"><option value="製作"></datalist></label>
+    </div>
+    <div class="grid2">
+      <label class="f">手機號碼<input id="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30"></label>
+      <label class="f">手機系統<select id="platform"><option>iOS</option><option>Android</option><option>Web</option></select></label>
+    </div>
+    <label class="f">電子郵件<input id="email" type="email" autocomplete="email" maxlength="80"></label>
+    <label class="f">備註（例如：哪個節目、誰介紹的）<textarea id="note" maxlength="200"></textarea></label>
+    <div class="muted">你填的資料只有系統管理員和公司管理員看得到，用來審核你的帳號。</div>
+    <button class="primary" id="btnSend" type="submit">送出申請</button>
+    <button type="button" id="btnBack">換公司代碼</button>
+    <div class="err" id="formErr" role="alert"></div>
+  </form>
+
+  <!-- 3. 完成 -->
+  <section class="card" id="sDone" hidden>
+    <h2>申請已送出</h2>
+    <div id="doneText"></div>
+    <div class="muted">核准後就可以用你的員工ID和通話代碼登入。可以隨時在下面查詢審核進度。</div>
+  </section>
+
+  <!-- 查詢進度 -->
+  <section class="card" id="sStatus">
+    <h2>查詢審核進度</h2>
+    <div class="grid2">
+      <label class="f">員工ID<input id="qUid" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+      <label class="f">通話代碼<input id="qCode" type="password" autocomplete="current-password"></label>
+    </div>
+    <button id="btnQuery">查詢</button>
+    <div id="qResult" role="status"></div>
+  </section>
+
+  <div class="muted" style="text-align:center">已經有帳號？<a href="./">回到登入</a></div>
+</div>
+
+<script>
+{
+  /* 和 index.html 一樣：Apps Script 網頁應用程式的 /exec 網址 */
+  const API_URL = 'https://script.google.com/macros/s/AKfycbxNhoKdEyI2BmjbHS34MjxNXiBguup0qVX7_MVm3qV5khKIQRh_46scZIUf9nnqdHuGbw/exec';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  async function api(name, body) {
+    const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ api: name }, body || {})) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '連線失敗');
+    return j;
+  }
+  const netMsg = (e) => e.message === 'Failed to fetch' ? '連不到伺服器，請稍後再試' : e.message;
+  let regCode = '';
+
+  $('platform').value = /iPhone|iPad/.test(navigator.userAgent) ? 'iOS' : /Android/.test(navigator.userAgent) ? 'Android' : 'Web';
+
+  async function checkCode() {
+    $('codeErr').textContent = ''; $('btnCode').disabled = true;
+    try {
+      const r = await api('c_regform', { regCode: $('regCode').value.trim() });
+      regCode = $('regCode').value.trim();
+      document.documentElement.style.setProperty('--brand', r.brand.color);
+      $('logo').innerHTML = r.brand.logo ? '<img alt="" src="' + esc(r.brand.logo) + '">' : esc((r.brand.title || '?').slice(0, 1));
+      $('coName').textContent = r.company;
+      $('dept').innerHTML = '<option value="">（不確定／不屬於部門）</option>' + r.depts.map((d) => '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>').join('');
+      $('sCode').hidden = true; $('sForm').hidden = false; $('name').focus();
+    } catch (e) { $('codeErr').textContent = netMsg(e); }
+    $('btnCode').disabled = false;
+  }
+  $('btnCode').onclick = checkCode;
+  $('regCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') checkCode(); });
+  $('btnBack').onclick = () => { $('sForm').hidden = true; $('sCode').hidden = false; $('regCode').focus(); };
+
+  $('sForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = (id) => $(id).value.trim();
+    const errs = [];
+    if (!v('name')) errs.push('請填姓名');
+    if (!/^[A-Za-z0-9_.-]{3,30}$/.test(v('uid'))) errs.push('員工ID 要 3～30 個英文、數字或 _ . -');
+    if (v('code').length < 6) errs.push('通話代碼至少 6 個字');
+    if (v('code') !== v('code2')) errs.push('兩次輸入的通話代碼不一樣');
+    if (v('email') && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('email'))) errs.push('電子郵件格式不對');
+    if (errs.length) { $('formErr').textContent = errs.join('；'); return; }
+    $('formErr').textContent = ''; $('btnSend').disabled = true; $('btnSend').textContent = '送出中…';
+    try {
+      const r = await api('c_register', { regCode, uid: v('uid'), code: v('code'), name: v('name'), dept: v('dept'), job: v('job'), phone: v('phone'), email: v('email'), platform: v('platform'), note: v('note') });
+      $('doneText').innerHTML = '你申請加入 <b>' + esc(r.company) + '</b>，申請編號 <b>' + esc(r.id) + '</b>。<br>員工ID：<b>' + esc(v('uid')) + '</b>';
+      $('qUid').value = v('uid'); $('qCode').value = v('code');
+      $('sForm').hidden = true; $('sDone').hidden = false; $('sForm').reset();
+      window.scrollTo(0, 0);
+    } catch (e2) { $('formErr').textContent = netMsg(e2); }
+    $('btnSend').disabled = false; $('btnSend').textContent = '送出申請';
+  });
+
+  $('btnQuery').onclick = async () => {
+    $('qResult').innerHTML = '<div class="muted">查詢中…</div>';
+    try {
+      const r = await api('c_regstatus', { uid: $('qUid').value.trim(), code: $('qCode').value.trim() });
+      const chip = (ok, label) => '<div class="chip ' + (r.status === '已拒絕' ? 'bad' : ok ? 'ok' : '') + '">' + label + '<small>' + (r.status === '已拒絕' ? '已拒絕' : ok ? '已核准' : '等待中') + '</small></div>';
+      $('qResult').innerHTML = '<div style="font-size:18px;font-weight:700;margin-bottom:8px">' + esc(r.status) + '</div>' +
+        '<div class="steps">' + (r.both ? chip(r.sys, '系統管理員') + chip(r.co, '公司管理員') : chip(r.sys || r.co, '管理員')) + '</div>' +
+        (r.status === '已核准' ? '<div style="margin-top:10px">帳號已開通，<a href="./">按這裡去登入</a>。</div>' : '') +
+        (r.status === '已拒絕' && r.note ? '<div class="err" style="margin-top:10px">原因：' + esc(r.note) + '</div>' : '') +
+        (r.status === '待審核' && !r.both ? '<div class="muted" style="margin-top:8px">系統管理員或公司管理員任一位核准就會開通。</div>' : '');
+    } catch (e) { $('qResult').innerHTML = '<div class="err">' + esc(netMsg(e)) + '</div>'; }
+  };
+
+  const q = new URLSearchParams(location.search).get('code');
+  if (q) { $('regCode').value = q; checkCode(); }
+}
+</script>
+</body>
+</html>
