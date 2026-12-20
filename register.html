@@ -28,7 +28,7 @@
   .brand { display:flex; gap:10px; align-items:center; }
   .logo { width:44px; height:44px; border-radius:10px; background:var(--brand); color:#0F1217; font-weight:700; font-size:18px; display:flex; align-items:center; justify-content:center; overflow:hidden; flex:none; }
   .logo img { width:100%; height:100%; object-fit:contain; background:#fff; }
-  .steps { display:flex; gap:8px; }
+  .steps { display:flex; gap:8px; flex-wrap:wrap; }
   .chip { flex:1; border:1px solid var(--line2); border-radius:10px; padding:10px; text-align:center; }
   .chip.ok { border-color:#2D5A8C; background:#10233A; color:#CFE4FF; }
   .chip.bad { border-color:var(--warn); background:#3A1E14; color:#FFD2B8; }
@@ -58,7 +58,7 @@
     <label class="f">姓名 <b>*</b><input id="name" autocomplete="name" maxlength="30"></label>
     <label class="f">員工ID（登入帳號）<b>*</b><input id="uid" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" maxlength="30"><span class="muted">3～30 個英文、數字或 _ . -，大小寫有分，登入時要打一模一樣。</span></label>
     <div class="grid2">
-      <label class="f">通話代碼（密碼）<b>*</b><input id="code" type="password" autocomplete="new-password" maxlength="40"></label>
+      <label class="f">密碼<b>*</b><input id="code" type="password" autocomplete="new-password" maxlength="40"></label>
       <label class="f">再輸入一次 <b>*</b><input id="code2" type="password" autocomplete="new-password" maxlength="40"></label>
     </div>
     <span class="muted" style="margin-top:-6px">至少 6 個字，大小寫有分。</span>
@@ -82,7 +82,7 @@
   <section class="card" id="sDone" hidden>
     <h2>申請已送出</h2>
     <div id="doneText"></div>
-    <div class="muted">核准後就可以用你的員工ID和通話代碼登入。可以隨時在下面查詢審核進度。</div>
+    <div class="muted">核准後就可以用你的員工ID和密碼登入。可以隨時在下面查詢審核進度。</div>
   </section>
 
   <!-- 查詢進度 -->
@@ -90,7 +90,7 @@
     <h2>查詢審核進度</h2>
     <div class="grid2">
       <label class="f">員工ID<input id="qUid" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-      <label class="f">通話代碼<input id="qCode" type="password" autocomplete="current-password"></label>
+      <label class="f">密碼<input id="qCode" type="password" autocomplete="current-password"></label>
     </div>
     <button id="btnQuery">查詢</button>
     <div id="qResult" role="status"></div>
@@ -139,8 +139,8 @@
     const errs = [];
     if (!v('name')) errs.push('請填姓名');
     if (!/^[A-Za-z0-9_.-]{3,30}$/.test(v('uid'))) errs.push('員工ID 要 3～30 個英文、數字或 _ . -');
-    if (v('code').length < 6) errs.push('通話代碼至少 6 個字');
-    if (v('code') !== v('code2')) errs.push('兩次輸入的通話代碼不一樣');
+    if (v('code').length < 6) errs.push('密碼至少 6 個字');
+    if (v('code') !== v('code2')) errs.push('兩次輸入的密碼不一樣');
     if (v('email') && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('email'))) errs.push('電子郵件格式不對');
     if (errs.length) { $('formErr').textContent = errs.join('；'); return; }
     $('formErr').textContent = ''; $('btnSend').disabled = true; $('btnSend').textContent = '送出中…';
@@ -158,12 +158,14 @@
     $('qResult').innerHTML = '<div class="muted">查詢中…</div>';
     try {
       const r = await api('c_regstatus', { uid: $('qUid').value.trim(), code: $('qCode').value.trim() });
-      const chip = (ok, label) => '<div class="chip ' + (r.status === '已拒絕' ? 'bad' : ok ? 'ok' : '') + '">' + label + '<small>' + (r.status === '已拒絕' ? '已拒絕' : ok ? '已核准' : '等待中') + '</small></div>';
-      $('qResult').innerHTML = '<div style="font-size:18px;font-weight:700;margin-bottom:8px">' + esc(r.status) + '</div>' +
-        '<div class="steps">' + (r.both ? chip(r.sys, '系統管理員') + chip(r.co, '公司管理員') : chip(r.sys || r.co, '管理員')) + '</div>' +
+      const stg = r.stages || [];
+      const chip = (x, i) => { const cur = r.status === '待審核' && !x.done && !stg.slice(0, i).some((y) => !y.done); return (i ? '<span class="muted" style="align-self:center">→</span>' : '') + '<div class="chip ' + (r.status === '已拒絕' ? 'bad' : x.done ? 'ok' : '') + '"' + (cur ? ' style="border-color:var(--brand)"' : '') + '>' + esc(x.label) + (x.who ? '（' + esc(x.who) + '）' : '') + '<small>' + (r.status === '已拒絕' ? '已拒絕' : x.done ? '已核准' : cur ? '審核中' : '等待中') + '</small></div>'; };
+      $('qResult').innerHTML = '<div style="font-size:18px;font-weight:700;margin-bottom:8px">' + esc(r.status === '待審核' ? '審核中' : r.status) + '</div>' +
+        '<div class="steps">' + stg.map(chip).join('') + '</div>' +
+        (r.waiting ? '<div class="muted" style="margin-top:8px">' + esc(r.waiting) + (r.any ? '（任一關核准就會開通）' : '（層級審核，前一關核准後才輪到下一關）') + '</div>' : '') +
         (r.status === '已核准' ? '<div style="margin-top:10px">帳號已開通，<a href="./">按這裡去登入</a>。</div>' : '') +
         (r.status === '已拒絕' && r.note ? '<div class="err" style="margin-top:10px">原因：' + esc(r.note) + '</div>' : '') +
-        (r.status === '待審核' && !r.both ? '<div class="muted" style="margin-top:8px">系統管理員或公司管理員任一位核准就會開通。</div>' : '');
+        '';
     } catch (e) { $('qResult').innerHTML = '<div class="err">' + esc(netMsg(e)) + '</div>'; }
   };
 
