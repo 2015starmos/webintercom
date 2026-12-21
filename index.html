@@ -185,6 +185,11 @@
       <div><div class="muted" id="callKind"></div><h1 id="callName"></h1></div>
       <div class="muted" id="callTimer" style="font-family:Consolas,monospace;font-size:14px;padding-top:4px">00:00</div>
     </div>
+    <div id="myMicBox" style="display:flex;align-items:center;gap:10px;border-radius:12px;padding:8px 14px;background:#161B22;border:2px solid #262D38">
+      <span style="font-weight:800;white-space:nowrap">🎙 我的音量</span>
+      <div class="meter" style="flex:1;height:14px"><i id="myBar"></i></div>
+      <span id="myTx" class="muted" style="font-size:13px;white-space:nowrap;min-width:64px;text-align:right">未發話</span>
+    </div>
     <div id="talkers" aria-live="polite" style="min-height:48px;display:flex;align-items:center;gap:10px;border-radius:12px;padding:8px 14px;background:#161B22;border:2px solid #262D38;font-size:18px;font-weight:800"><span class="muted" style="font-weight:400">目前沒有人說話</span></div>
     <div class="banner bc hide" id="bcBanner" role="status"></div>
     <div class="banner ifbin hide" id="ifbBanner" role="status"></div>
@@ -217,6 +222,7 @@
       </div>
       <button class="ptt" id="btnTalk"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg><span id="talkText">按住說話</span><small id="talkSub"></small></button>
       <button id="btnKey" aria-pressed="false" class="row between"><span>耳機按鍵說話（按一下開麥、再按一下關）</span><b id="keyText">關</b></button>
+      <div class="row between"><span>麥克風靈敏度<small class="muted" style="display:block">小聲說話也要讓對方聽清楚，選「高」或「很高」</small></span><select id="selBoost" style="width:auto"><option value="1">標準</option><option value="2">高</option><option value="3.5">很高</option></select></div>
       <button id="btnWake" aria-pressed="true" class="row between"><span>螢幕保持亮著（不會自動鎖屏，才不會斷線）</span><b id="wakeText">開</b></button>
       <div class="muted" style="font-size:13px">沒按「離開通話」前，關掉或被系統關掉的 App 再打開會自動回到通話，隨時可以被呼叫。</div>
     </div>
@@ -482,13 +488,29 @@ async function getMic() {
   if (t) { t.onended = () => { if (S.local && S.local.getAudioTracks()[0] === t) autoRecover('麥克風中斷'); }; t.onmute = () => setTimeout(() => { if (t.muted && S.local && S.local.getAudioTracks()[0] === t) autoRecover('麥克風被切走'); }, 4000); }
   return s;
 }
+/* 麥克風 → 放大 → 壓縮（小聲變大聲、大聲不爆音）→ 送出去的聲音。分析器接在處理後，所以「我的音量」就是對方聽到的大小 */
+S.boost = +(store.get('ic_boost') || 2);
 function wireMic() {
   try { S.micSrc && S.micSrc.disconnect(); } catch (e) {}
   S.micSrc = S.ctx.createMediaStreamSource(S.local);
-  if (!S.micAnalyser) { S.micAnalyser = S.ctx.createAnalyser(); S.micAnalyser.fftSize = 1024; }
-  if (!S.sidetone) { S.sidetone = S.ctx.createGain(); S.sidetone.gain.value = 0; S.sidetone.connect(S.ctx.destination); }
-  S.micSrc.connect(S.micAnalyser); S.micSrc.connect(S.sidetone);
-  if (S.ctx.onstatechange == null) S.ctx.onstatechange = () => { if (S.peer && S.ctx.state !== 'running') setTimeout(() => S.ctx.resume().catch(() => {}), 300); };
+  if (!S.boostGain) {
+    S.boostGain = S.ctx.createGain();
+    S.comp = S.ctx.createDynamicsCompressor();
+    S.comp.threshold.value = -30; S.comp.knee.value = 12; S.comp.ratio.value = 6; S.comp.attack.value = 0.003; S.comp.release.value = 0.25;
+    S.txDest = S.ctx.createMediaStreamDestination();
+    S.micAnalyser = S.ctx.createAnalyser(); S.micAnalyser.fftSize = 1024;
+    S.sidetone = S.ctx.createGain(); S.sidetone.gain.value = 0; S.sidetone.connect(S.ctx.destination);
+    S.boostGain.connect(S.comp); S.comp.connect(S.txDest); S.comp.connect(S.micAnalyser); S.comp.connect(S.sidetone);
+  }
+  S.boostGain.gain.value = S.boost;
+  S.micSrc.connect(S.boostGain);
+  if (S.ctx.onstatechange == null) S.ctx.onstatechange = () => { if (S.peer && S.ctx.state !== 'running') setTimeout(() => S.ctx.resume().catch(() => {}), 300); if (S.peer) applyTalk(); };
+}
+/* 要送出去的音軌：靈敏度「標準」或聲音引擎還沒啟動時，用原本的麥克風；否則用放大後的 */
+function txTrack() {
+  const raw = S.local && S.local.getAudioTracks()[0];
+  if (S.boost > 1 && S.txDest && S.ctx && S.ctx.state === 'running') return S.txDest.stream.getAudioTracks()[0] || raw;
+  return raw;
 }
 /* 沒有點過畫面時，手機不讓網頁出聲：蓋一層「點一下開始聽到聲音」 */
 function needTap() {
@@ -630,7 +652,7 @@ function isLive() {
    iPhone 戴 AirPods 時，麥克風的「複製音軌」常常沒有聲音，所以說話時一定用原本那條。 */
 function setSend(rec, on) {
   rec.track.enabled = on;
-  const live = S.local && S.local.getAudioTracks()[0];
+  const live = txTrack();
   const pc = rec.call && rec.call.peerConnection; if (!pc || !live) return;
   const snd = pc.getSenders().find((x) => x.track && x.track.kind === 'audio') || pc.getSenders()[0]; if (!snd) return;
   const want = on ? live : rec.track;
@@ -690,6 +712,7 @@ async function startCall(joinIds, monIds) {
   await tick();
   S.tickTimer = setInterval(tick, (S.info.syncSec || 5) * 1000);
   S.meterTimer = setInterval(meters, 100);
+  clearInterval(S.statTimer); S.statTimer = setInterval(collectStats, 2000); // 每 2 秒確認聲音有沒有真的送出去
 }
 
 /* 收到別人打來 */
@@ -957,7 +980,6 @@ async function tick() {
   (r.commands || []).forEach(runCommand);
   Object.values(S.calls).forEach(applyRoute);
   renderStrips(); renderPeers(); renderBanners(); applyTalk();
-  collectStats();
 }
 function runCommand(c) {
   if (c.type === 'mute') { S.forcedMute = !!c.on; $('muteBanner').textContent = c.on ? '你已被 ' + (c.by || '管理員') + ' 強制靜音' : ''; applyTalk(); }
@@ -981,7 +1003,7 @@ async function micTest(by) {
 
 /* ---------------- 網路品質 ---------------- */
 async function collectStats() {
-  let lost = 0, recv = 0; const jit = [], rtt = [];
+  let lost = 0, recv = 0, txBytes = 0, txLv = 0; const jit = [], rtt = [];
   for (const pid of Object.keys(S.calls)) {
     const pc = S.calls[pid].call && S.calls[pid].call.peerConnection; if (!pc) continue;
     try {
@@ -994,9 +1016,14 @@ async function collectStats() {
           if (s.jitter != null) jit.push(s.jitter * 1000);
         }
         if (s.type === 'candidate-pair' && s.nominated && s.currentRoundTripTime != null) rtt.push(s.currentRoundTripTime * 1000);
+        if (s.type === 'outbound-rtp' && s.kind === 'audio') { const pb = (S.txPrev || {})[pid] || 0; txBytes += Math.max(0, (s.bytesSent || 0) - pb); S.txPrev = S.txPrev || {}; S.txPrev[pid] = s.bytesSent || 0; }
+        if (s.type === 'media-source' && s.kind === 'audio' && s.audioLevel != null) txLv = Math.max(txLv, s.audioLevel);
       });
     } catch (e) {}
   }
+  // 發話中卻沒有送出任何資料 → 顯示「沒送出」
+  if (isLive() || S.ifbTo) S.txOk = Object.keys(S.calls).length ? txBytes > 150 : null; else S.txOk = null;
+  S.txLevel = Math.min(100, Math.round(Math.sqrt(txLv) * 100));
   const avg = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
   const loss = recv + lost ? (lost / (recv + lost)) * 100 : 0;
   const lat = avg(rtt) / 2, jitter = avg(jit);
@@ -1082,6 +1109,16 @@ function meters() {
     }
   }
   const now = Date.now(); S.spk = S.spk || {};
+  { // 我的音量（處理後、對方聽到的大小）＋ 有沒有真的送出去
+    const meTalkNow = isLive() || !!S.ifbTo;
+    const lv = S.micAnalyser && S.ctx && S.ctx.state === 'running' ? pct(S.micDb != null ? S.micDb : dbfs(S.micAnalyser).rms) : (S.txLevel || 0);
+    const bar = $('myBar'); bar.style.width = lv + '%'; bar.classList.toggle('t', meTalkNow && lv > 25);
+    const tx = $('myTx'), box = $('myMicBox');
+    if (!meTalkNow) { tx.textContent = '未發話'; tx.style.color = ''; box.style.borderColor = '#262D38'; }
+    else if (!Object.keys(S.calls).length) { tx.textContent = '沒有連線'; tx.style.color = '#FFB38A'; box.style.borderColor = '#FFB38A'; }
+    else if (S.txOk === false) { tx.textContent = '⚠ 沒送出'; tx.style.color = '#FF6B6B'; box.style.borderColor = '#FF6B6B'; }
+    else { tx.textContent = '✓ 傳送中'; tx.style.color = '#7CF29A'; box.style.borderColor = '#30A46C'; }
+  }
   Object.entries(S.calls).forEach(([pid, c]) => {
     if (!c.analyser) return;
     const p = pct(dbfs(c.analyser).rms);
@@ -1186,10 +1223,12 @@ $('btnBc').onclick = async () => {
     tick();
   } catch (e) { err(e.message); }
 };
+$('selBoost').value = String(S.boost);
+$('selBoost').onchange = (e) => { S.boost = +e.target.value; store.set('ic_boost', String(S.boost)); if (S.boostGain) S.boostGain.gain.value = S.boost; applyTalk(); toast('麥克風靈敏度：' + e.target.selectedOptions[0].text); };
 $('btnFixAudio').onclick = () => audioRecover('');
 $('btnLeave').onclick = leave;
 async function leave() {
-  clearInterval(S.tickTimer); clearInterval(S.meterTimer);
+  clearInterval(S.tickTimer); clearInterval(S.meterTimer); clearInterval(S.statTimer);
   ifbStop();
   Object.keys(S.calls).forEach(drop);
   Object.values(S.dcs).forEach((c) => { try { c.close(); } catch (e) {} }); S.dcs = {};
