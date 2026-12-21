@@ -6,7 +6,9 @@
 <meta name="theme-color" content="#0B0E13">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Intercom 通話</title>
+<title>雲端導播通話系統-WebTalk</title>
+<meta name="apple-mobile-web-app-title" content="雲端導播通話系統-WebTalk">
+<meta name="application-name" content="雲端導播通話系統-WebTalk">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -116,7 +118,7 @@
   <!-- ===== 登入 ===== -->
   <section id="vLogin" class="hide">
     <div class="card" style="display:flex;flex-direction:column;gap:12px;margin-top:32px">
-      <h1>Intercom 通話</h1>
+      <h1>雲端導播通話系統-WebTalk</h1>
       <div id="lastUser" class="hide" style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px;font-size:16px"></div>
       <div class="muted">用「員工ID」和「密碼」登入，大小寫要完全一樣。</div>
       <button id="btnFace" class="hide" style="min-height:64px;font-size:18px;font-weight:800;border:2px solid var(--brand)"></button>
@@ -252,7 +254,7 @@
 <div id="ring" class="hide" role="alertdialog" aria-labelledby="ringWho" aria-describedby="ringGrp">
   <div class="edge" aria-hidden="true"></div>
   <div class="badge" id="ringBadge">📞 來電呼叫</div>
-  <div class="top" id="ringTop">Intercom 呼叫</div>
+  <div class="top" id="ringTop">雲端導播通話系統-WebTalk 呼叫</div>
   <div class="who" id="ringWho"></div>
   <div class="calling" id="ringCalling">正在呼叫你！</div>
   <div class="grp" id="ringGrp"></div>
@@ -356,7 +358,7 @@ async function faceAvailable() { try { return !!(window.PublicKeyCredential && a
 async function faceEnable() {
   const name = (S.info && S.info.me.name) || S.uid;
   const cred = await navigator.credentials.create({ publicKey: {
-    challenge: rnd(), rp: { name: 'Intercom', id: location.hostname },
+    challenge: rnd(), rp: { name: '雲端導播通話系統-WebTalk', id: location.hostname },
     user: { id: new TextEncoder().encode(S.uid), name: S.uid, displayName: name },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, timeout: 60000 } });
@@ -873,7 +875,7 @@ let incoming = null;
 function showIncoming(c) {
   incoming = c;
   const g = c.groupId ? gInfo(c.groupId) : null;
-  $('ringTop').textContent = (S.info && S.info.brand ? S.info.brand.title : 'Intercom') + '・' + (c.kind === 'ifb' ? '私下呼叫' : g && g.mode === 'ISO' ? 'ISO 私密' : '呼叫');
+  $('ringTop').textContent = (S.info && S.info.brand ? S.info.brand.title : '雲端導播通話系統-WebTalk') + '・' + (c.kind === 'ifb' ? '私下呼叫' : g && g.mode === 'ISO' ? 'ISO 私密' : '呼叫');
   $('ringWho').textContent = c.fromName || '有人';
   $('ringGrp').textContent = c.groupName || (g ? g.name : '');
   $('ringAva').textContent = (c.fromName || '?').slice(0, 1);
@@ -1172,7 +1174,7 @@ function startKeepAlive() {
   if (!S.keepAlive) { S.keepAlive = new Audio(); S.keepAlive.srcObject = S.silent; S.keepAlive.loop = true; }
   S.keepAlive.play().catch(() => {});
   if (!('mediaSession' in navigator)) return;
-  navigator.mediaSession.metadata = new MediaMetadata({ title: $('callName').textContent || 'Intercom', artist: (S.info.brand.title || 'Intercom') + '・通話中' });
+  navigator.mediaSession.metadata = new MediaMetadata({ title: $('callName').textContent || '雲端導播通話系統-WebTalk', artist: (S.info.brand.title || '雲端導播通話系統-WebTalk') + '・通話中' });
   const toggle = () => {
     if (!S.keyMode || !canTalk()) return;
     S.keyLatched = !S.keyLatched; beep(S.keyLatched ? 1000 : 600, 90, 0.2);
