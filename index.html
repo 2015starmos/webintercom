@@ -214,6 +214,7 @@
     </div>
 
     <div class="stat"><span id="stQ">品質 —</span><span id="stNet">遺失 —・延遲 —</span></div>
+    <button id="btnFixAudio" style="width:100%">🎧 換了耳機或沒聲音？按這裡重新接上</button>
     <div class="row">
       <button id="btnBc" class="hide" style="flex:1">緊急廣播</button>
       <button id="btnLeave" class="danger" style="flex:1">離開通話</button>
@@ -400,11 +401,56 @@ async function ensureAudio(needMic) {
   if (S.ctx.state === 'suspended') await Promise.race([S.ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
   if (!S.silent) S.silent = S.ctx.createMediaStreamDestination().stream;
   if (needMic && !S.local) {
-    S.local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const src = S.ctx.createMediaStreamSource(S.local);
-    S.micAnalyser = S.ctx.createAnalyser(); S.micAnalyser.fftSize = 1024; src.connect(S.micAnalyser);
-    S.sidetone = S.ctx.createGain(); S.sidetone.gain.value = 0; src.connect(S.sidetone).connect(S.ctx.destination);
+    S.local = await getMic();
+    wireMic();
   }
+}
+/* iPhone：告訴系統這是「通話」用的聲音，AirPods／藍牙耳機的麥克風和喇叭才會一起用 */
+function setCallSession() { try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {} }
+async function getMic() {
+  setCallSession();
+  const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const t = s.getAudioTracks()[0];
+  if (t) { t.onended = () => audioRecover('麥克風中斷'); t.onmute = () => setTimeout(() => { if (t.muted && S.local && S.local.getAudioTracks()[0] === t) audioRecover('麥克風被切走'); }, 1500); }
+  return s;
+}
+function wireMic() {
+  try { S.micSrc && S.micSrc.disconnect(); } catch (e) {}
+  S.micSrc = S.ctx.createMediaStreamSource(S.local);
+  if (!S.micAnalyser) { S.micAnalyser = S.ctx.createAnalyser(); S.micAnalyser.fftSize = 1024; }
+  if (!S.sidetone) { S.sidetone = S.ctx.createGain(); S.sidetone.gain.value = 0; S.sidetone.connect(S.ctx.destination); }
+  S.micSrc.connect(S.micAnalyser); S.micSrc.connect(S.sidetone);
+  if (S.ctx.onstatechange == null) S.ctx.onstatechange = () => { if (S.peer && S.ctx.state !== 'running') setTimeout(() => S.ctx.resume().catch(() => {}), 300); };
+}
+/* 接上／拔掉 AirPods、藍牙耳機，或聲音被系統切走時：重新拿麥克風、把每條連線的聲音換過去、恢復播放 */
+let fixing = false;
+async function audioRecover(why) {
+  if (!S.peer || fixing) return; fixing = true;
+  try {
+    setCallSession();
+    if (S.ctx && S.ctx.state !== 'running') await Promise.race([S.ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
+    if (S.local) {
+      const old = S.local; const nl = await getMic(); S.local = nl; wireMic();
+      const src = nl.getAudioTracks()[0];
+      for (const id of Object.keys(S.calls)) {
+        const r = S.calls[id]; const pc = r.call && r.call.peerConnection; if (!pc || !r.track) continue;
+        const snd = pc.getSenders().find((x) => x.track && x.track.kind === 'audio') || pc.getSenders().find((x) => !x.track);
+        if (!snd) continue;
+        const t = src.clone(); t.enabled = r.track.enabled;
+        try { await snd.replaceTrack(t); try { r.track.stop(); } catch (e) {} r.track = t; } catch (e) { t.stop(); }
+      }
+      old.getTracks().forEach((t) => t.stop());
+    }
+    Object.values(S.calls).forEach((r) => { if (r.audio) r.audio.play().catch(() => {}); });
+    if (S.keepAlive) S.keepAlive.play().catch(() => {});
+    if (typeof applyTalk === 'function') applyTalk();
+    toast('🎧 已重新接上聲音' + (why ? '（' + why + '）' : ''));
+  } catch (e) { toast('重新接上失敗：' + e.message); }
+  fixing = false;
+}
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  let dcT = null;
+  navigator.mediaDevices.addEventListener('devicechange', () => { clearTimeout(dcT); dcT = setTimeout(() => audioRecover('偵測到耳機切換'), 1200); });
 }
 function outStream() { // 每個連線一條獨立的麥克風音軌，才能只對某些人說話
   if (!S.local) return S.silent;
@@ -1024,6 +1070,7 @@ $('btnBc').onclick = async () => {
     tick();
   } catch (e) { err(e.message); }
 };
+$('btnFixAudio').onclick = () => audioRecover('');
 $('btnLeave').onclick = leave;
 async function leave() {
   clearInterval(S.tickTimer); clearInterval(S.meterTimer);
