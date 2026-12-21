@@ -106,6 +106,7 @@
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; } #ring, #ring .ava, #ring .edge, #ring .badge, #ring .avaw i, #ringYes { animation:none; } #ring { background:#E5484D; } }
   button.hang { background:#C0392B; border-color:#C0392B; color:#fff; animation: hangp 1s ease-in-out infinite; }
   @keyframes hangp { 50% { opacity:.65; } }
+  @keyframes spin { to { transform:rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -228,6 +229,17 @@
   <div class="err" id="globalErr" role="alert"></div>
 </div>
 
+<div id="joinBox" class="hide" role="status" style="position:fixed;inset:0;z-index:60;background:#0B0E13;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px">
+  <div style="font-size:64px">📞</div>
+  <div id="joinWho" style="font-size:30px;font-weight:900"></div>
+  <div id="joinMsg" class="muted" style="font-size:18px">正在接通…</div>
+  <div style="width:56px;height:56px;border:6px solid #2B3340;border-top-color:var(--brand);border-radius:50%;animation:spin 1s linear infinite"></div>
+</div>
+<div id="tapBox" class="hide" style="position:fixed;inset:0;z-index:61;background:rgba(11,14,19,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px">
+  <div style="font-size:72px">👆</div>
+  <div style="font-size:28px;font-weight:900">已接通！</div>
+  <div style="font-size:20px">點一下畫面任何地方<br>開始聽到聲音</div>
+</div>
 <div id="ring" class="hide" role="alertdialog" aria-labelledby="ringWho" aria-describedby="ringGrp">
   <div class="edge" aria-hidden="true"></div>
   <div class="badge" id="ringBadge">📞 來電呼叫</div>
@@ -299,7 +311,13 @@ async function login(uid, code, remember) {
   refreshPushToken();
   stopRinging();
   if (params.get('mode') === 'monitor' && params.get('group')) startCall([], [params.get('group')]);
-  else if (params.get('group') && params.get('ring')) { const g = gInfo(params.get('group')); history.replaceState({}, '', location.pathname); showIncoming({ fromName: params.get('from') || '有人', groupId: params.get('group'), groupName: g ? g.name : '', kind: 'ring', silent: true }); }
+  else if (params.get('group') && params.get('ring')) {
+    const g = gInfo(params.get('group')); history.replaceState({}, '', location.pathname);
+    const c = { fromName: params.get('from') || '有人', groupId: params.get('group'), groupName: g ? g.name : '', kind: 'ring', silent: true };
+    if (params.get('t')) { // 在 LINE 已經按了「接聽」：直接接通，不用再按一次
+      incoming = c; await answer(true); $('joinBox').classList.add('hide'); needTap();
+    } else showIncoming(c);
+  }
   else if (params.get('group')) startCall([params.get('group')], []);
   else { const sv = savedInCall(); if (sv && ((sv.j || []).length || (sv.m || []).length)) { await startCall(sv.j || [], sv.m || []); if (S.peer) toast(S.ctx && S.ctx.state !== 'running' ? '已自動回到通話：點一下畫面就會有聲音' : '已自動回到通話，隨時可以被呼叫'); else clearInCall(); } }
 }
@@ -466,6 +484,18 @@ function wireMic() {
   S.micSrc.connect(S.micAnalyser); S.micSrc.connect(S.sidetone);
   if (S.ctx.onstatechange == null) S.ctx.onstatechange = () => { if (S.peer && S.ctx.state !== 'running') setTimeout(() => S.ctx.resume().catch(() => {}), 300); };
 }
+/* 沒有點過畫面時，手機不讓網頁出聲：蓋一層「點一下開始聽到聲音」 */
+function needTap() {
+  if (!S.peer || !S.ctx || S.ctx.state === 'running') return;
+  $('tapBox').classList.remove('hide');
+}
+$('tapBox').onclick = async () => {
+  $('tapBox').classList.add('hide');
+  try { await S.ctx.resume(); } catch (e) {}
+  Object.values(S.calls).forEach((r) => { if (r.audio) r.audio.play().catch(() => {}); });
+  if (S.keepAlive) S.keepAlive.play().catch(() => {});
+  requestWake();
+};
 /* 接上／拔掉 AirPods、藍牙耳機，或聲音被系統切走時：重新拿麥克風、把每條連線的聲音換過去、恢復播放 */
 let fixing = false;
 async function audioRecover(why) {
@@ -1136,15 +1166,20 @@ if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message',
 /* ---------------- 啟動 ---------------- */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 (async () => {
+  const fromLine = params.get('t') && params.get('ring');
+  if (fromLine) { $('joinWho').textContent = (params.get('from') || '有人') + ' 呼叫你'; $('joinBox').classList.remove('hide'); }
+  const tokP = params.get('t') ? api('c_tokenlogin', { t: params.get('t') }).catch((e) => ({ err: e.message })) : null;
   try { S.cfg = await api('c_config'); } catch (e) { S.cfg = {}; }
   // 從 LINE「接聽」打開：用連結裡的一次性憑證自動登入（瀏覽器或主畫面 App 哪個開都可以）
-  if (params.get('t')) {
-    try { const r = await api('c_tokenlogin', { t: params.get('t') }); if (store.get('ic_uid') !== r.uid || !store.get('ic_code')) { store.set('ic_uid', r.uid); store.set('ic_code', r.code); store.set('ic_exp', String(Date.now() + 24 * 3600 * 1000)); } }
-    catch (e) { $('loginErr').textContent = e.message; }
+  if (tokP) {
+    const r = await tokP;
+    if (r.err) { $('loginErr').textContent = r.err; $('joinBox').classList.add('hide'); }
+    else if (store.get('ic_uid') !== r.uid || !store.get('ic_code')) { store.set('ic_uid', r.uid); store.set('ic_code', r.code); store.set('ic_exp', String(Date.now() + 24 * 3600 * 1000)); }
   }
   const u = store.get('ic_uid'), c = store.get('ic_code'), exp = +store.get('ic_exp') || 0;
   if (u && c && exp && Date.now() > exp) { store.del('ic_code'); store.del('ic_exp'); $('loginErr').textContent = '登入已超過 24 小時，請重新登入'; $('inUid').value = u; }
   else if (u && c) { try { const keep = exp; await login(u, c, !exp); if (keep) store.set('ic_exp', String(keep)); return; } catch (e) { if (e.message !== 'Failed to fetch') store.del('ic_code'); $('loginErr').textContent = e.message; } }
+  $('joinBox').classList.add('hide');
   renderFaceBtn();
   if (getFace() && !store.get('ic_code')) $('inUid').value = getFace().uid;
   show('vLogin');
