@@ -1,6 +1,6 @@
 {
-  "name": "Intercom 通話",
-  "short_name": "Intercom",
+  "name": "雲端導播通話系統-WebTalk",
+  "short_name": "雲端導播通話系統-WebTalk",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
