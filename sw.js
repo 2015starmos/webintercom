@@ -1,4 +1,4 @@
-// Intercom 背景程式：讓網頁可以加到主畫面，並在待機時收到呼叫推播
+// 雲端導播通話系統-WebTalk 背景程式：讓網頁可以加到主畫面，並在待機時收到呼叫推播
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', () => {});
@@ -7,7 +7,7 @@ self.addEventListener('push', (e) => {
   let p = {};
   try { p = e.data ? e.data.json() : {}; } catch (err) { p = { body: e.data && e.data.text() }; }
   const d = p.data || (p.notification ? Object.assign({}, p.notification, p.data) : p) || {};
-  const title = d.title || 'Intercom 呼叫';
+  const title = d.title || '雲端導播通話系統-WebTalk 呼叫';
   const ios = /iPhone|iPad|iPod/.test(self.navigator.userAgent);
   const ringing = d.ring === '1';
   e.waitUntil(self.registration.showNotification((ringing ? '📞 ' : '') + title, {
