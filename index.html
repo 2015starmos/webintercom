@@ -15,7 +15,7 @@
   :root { --brand:#F2A900; --bg:#0B0E13; --panel:#161B22; --line:#262D38; --line2:#2B3340; --text:#E6EAF0; --muted:#9AA4B2; --blue:#5AA9FF; --warn:#FF8A3D; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; min-height:100%; background:var(--bg); color:var(--text); font:15px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif; }
-  .app { max-width:520px; margin:0 auto; padding:calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:12px; }
+  .app { max-width:520px; margin:0 auto; padding:calc(14px + env(safe-area-inset-top)) 14px calc(56px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:12px; }
   .hide { display:none !important; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; }
   .muted { color:var(--muted); font-size:12px; }
@@ -477,7 +477,9 @@ async function getMic() {
   setCallSession();
   const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   const t = s.getAudioTracks()[0];
-  if (t) { t.onended = () => audioRecover('麥克風中斷'); t.onmute = () => setTimeout(() => { if (t.muted && S.local && S.local.getAudioTracks()[0] === t) audioRecover('麥克風被切走'); }, 1500); }
+  S.lastMicAt = Date.now();
+  // 只在「真的被系統關掉很久」時才自動重接，而且有冷卻時間，避免一直重開麥克風
+  if (t) { t.onended = () => { if (S.local && S.local.getAudioTracks()[0] === t) autoRecover('麥克風中斷'); }; t.onmute = () => setTimeout(() => { if (t.muted && S.local && S.local.getAudioTracks()[0] === t) autoRecover('麥克風被切走'); }, 4000); }
   return s;
 }
 function wireMic() {
@@ -502,13 +504,19 @@ $('tapBox').onclick = async () => {
 };
 /* 接上／拔掉 AirPods、藍牙耳機，或聲音被系統切走時：重新拿麥克風、把每條連線的聲音換過去、恢復播放 */
 let fixing = false;
+/* 自動重接：同一段時間只做一次（重開麥克風本身也會讓手機發出「裝置變更」，不擋住會一直循環、畫面變卡） */
+function autoRecover(why) {
+  const now = Date.now();
+  if (fixing || now - (S.lastMicAt || 0) < 8000 || now - (S.lastAutoFix || 0) < 20000) return;
+  S.lastAutoFix = now; audioRecover(why);
+}
 async function audioRecover(why) {
   if (!S.peer || fixing) return; fixing = true;
   try {
     setCallSession();
     if (S.ctx && S.ctx.state !== 'running') await Promise.race([S.ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
     if (S.local) {
-      const old = S.local; const nl = await getMic(); S.local = nl; wireMic();
+      const old = S.local; const nl = await getMic(); if (!S.peer) { nl.getTracks().forEach((t) => t.stop()); fixing = false; return; } S.local = nl; wireMic();
       const src = nl.getAudioTracks()[0];
       for (const id of Object.keys(S.calls)) {
         const r = S.calls[id]; const pc = r.call && r.call.peerConnection; if (!pc || !r.track) continue;
@@ -527,8 +535,13 @@ async function audioRecover(why) {
   fixing = false;
 }
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-  let dcT = null;
-  navigator.mediaDevices.addEventListener('devicechange', () => { clearTimeout(dcT); dcT = setTimeout(() => audioRecover('偵測到耳機切換'), 1200); });
+  let dcT = null; S.devKey = '';
+  const devKey = async () => { try { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' || d.kind === 'audiooutput').map((d) => d.kind + ':' + d.deviceId + ':' + d.label).sort().join('|'); } catch (e) { return ''; } };
+  navigator.mediaDevices.addEventListener('devicechange', () => {
+    clearTimeout(dcT);
+    dcT = setTimeout(async () => { const k = await devKey(); if (!S.devKey) { S.devKey = k; return; } if (k && k !== S.devKey) { S.devKey = k; autoRecover('偵測到耳機切換'); } }, 1500);
+  });
+  setTimeout(async () => { S.devKey = await devKey(); }, 3000);
 }
 function outStream() { // 每個連線一條獨立的麥克風音軌，才能只對某些人說話
   if (!S.local) return S.silent;
@@ -1009,33 +1022,35 @@ function buildControls() {
 }
 function renderStrips() {
   const ids = S.joined.concat(S.monitorIds);
-  $('gStrips').innerHTML = ids.map((gid) => {
+  setHTML($('gStrips'), ids.map((gid) => {
     const g = gInfo(gid) || { name: gid }; const mon = S.monitorIds.indexOf(gid) >= 0;
     const n = (S.rosters[gid] || []).length + (mon ? 0 : 1);
     const vol = Math.round((S.groupVol[gid] != null ? S.groupVol[gid] : 1) * 100);
     return '<div class="gstrip"><div class="row between"><div class="row" style="min-width:0"><b>' + esc(g.name) + '</b><span class="tag">' + (mon ? '監聽' : esc(g.mode || '')) + '</span>' + (isLarge(gid) ? '<span class="tag lg">對講機模式</span>' : '') + '</div><span class="muted">' + n + ' 在線</span></div>' +
       '<div class="row"><span class="muted">音量</span><input type="range" min="0" max="150" value="' + vol + '" data-vol="' + esc(gid) + '" aria-label="' + esc(g.name) + ' 音量"><span class="muted" style="width:38px;text-align:right">' + vol + '%</span>' +
       (mon ? '' : '<button class="small tgt" data-tgt="' + esc(gid) + '" aria-pressed="' + S.target.has(gid) + '">' + (S.target.has(gid) ? '說話到這組' : '不對這組說') + '</button>') + '</div></div>';
-  }).join('');
+  }).join(''));
 }
+/* 內容沒變就不重畫：每幾秒更新一次畫面時，才不會把你正在按的按鈕、正在拉的音量滑桿換掉（按鈕才不會「按不到」） */
+function setHTML(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
 function renderPeers() {
   const online = onlinePeers();
   const list = Object.values(online);
   $('peersEmpty').classList.toggle('hide', list.length > 0);
   const canIfb = canTalk();
-  $('peers').innerHTML = list.map((p) => {
+  setHTML($('peers'), list.map((p) => {
     const c = S.calls[p.peerId];
     const conn = c ? (c.gain ? '' : '連線中') : (p.groups.every((g) => isLarge(g)) ? '對講機' : '連線中');
     return '<div class="peer"><div class="n"><b>' + esc(p.name) + '</b><small>' + esc(p.job || '') + (conn ? '・' + conn : '') + '</small></div>' +
       '<div class="meter"><i data-m="' + esc(p.peerId) + '"></i></div>' +
       (S.calling[p.uid] ? '<button class="small hang" data-ring="' + esc(p.uid) + '" aria-label="掛斷對 ' + esc(p.name) + ' 的呼叫">掛斷</button>' : '<button class="small" data-ring="' + esc(p.uid) + '" aria-label="呼叫 ' + esc(p.name) + '">呼叫</button>') +
       (canIfb && S.joined.length ? '<button class="small ifb' + (S.ifbTo && S.ifbTo.uid === p.uid ? ' on' : '') + '" data-ifb="' + esc(p.uid) + '" aria-label="按住私下對 ' + esc(p.name) + ' 說話">私下</button>' : '') + '</div>';
-  }).join('');
+  }).join(''));
   const on = new Set(list.map((p) => p.uid));
   const off = []; const seen = {};
   S.joined.forEach((gid) => ((gInfo(gid) || {}).members || []).forEach((m) => { if (m.uid !== S.uid && !on.has(m.uid) && !seen[m.uid]) { seen[m.uid] = 1; off.push(m); } }));
   $('offBox').classList.toggle('hide', !off.length);
-  $('offline').innerHTML = off.map((m) => '<div class="peer"><div class="n"><b>' + esc(m.name) + '</b><small>' + esc(m.job || '') + '</small></div><div style="flex:1"></div>' + (S.calling[m.uid] ? '<button class="small hang" data-ring="' + esc(m.uid) + '">掛斷</button>' : '<button class="small" data-ring="' + esc(m.uid) + '">推播呼叫</button>') + '</div>').join('');
+  setHTML($('offline'), off.map((m) => '<div class="peer"><div class="n"><b>' + esc(m.name) + '</b><small>' + esc(m.job || '') + '</small></div><div style="flex:1"></div>' + (S.calling[m.uid] ? '<button class="small hang" data-ring="' + esc(m.uid) + '">掛斷</button>' : '<button class="small" data-ring="' + esc(m.uid) + '">推播呼叫</button>') + '</div>').join(''));
 }
 function renderTalk() {
   const b = $('btnTalk'), live = isLive(), ifb = !!S.ifbTo;
@@ -1182,6 +1197,8 @@ async function leave() {
   S.peer = null;
   if (S.joined.length) api('c_leave').catch(() => {});
   if (S.keepAlive) S.keepAlive.pause();
+  if (S.local) { S.local.getTracks().forEach((t) => { t.onended = t.onmute = null; t.stop(); }); S.local = null; }
+  try { S.micSrc && S.micSrc.disconnect(); } catch (e) {} S.micSrc = null;
   clearInCall(); releaseWake();
   S.joined = []; S.monitorIds = []; S.rosters = {}; S.broadcast = null; S.forcedMute = false; S.keyLatched = false;
   show('vHome');
