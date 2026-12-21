@@ -317,6 +317,7 @@ async function login(uid, code, remember) {
   $('myGroups').innerHTML = info.groups.map((g, i) => '<label class="chk"><input type="checkbox" data-join="' + esc(g.id) + '"' + ((saved ? saved.indexOf(g.id) >= 0 : i === 0) ? ' checked' : '') + '><span class="n">' + esc(g.name) + '</span><span class="tag">' + esc(g.mode) + '</span><span class="muted">' + g.members.length + ' 人</span></label>').join('') || '<div class="muted">你目前不在任何群組。</div>';
   $('monBox').classList.toggle('hide', !info.monitorable.length);
   $('monGroups').innerHTML = info.monitorable.map((g) => '<label class="chk"><input type="checkbox" data-mon="' + esc(g.id) + '"><span class="n">' + esc(g.name) + '</span><span class="tag">' + esc(g.mode) + '</span></label>').join('');
+  setTimeout(syncMonChecks, 0);
   renderAccount();
   loadRingtone(); // 先把鈴聲載好，來電時馬上響
   show('vHome');
@@ -389,6 +390,15 @@ $('fgSend').onclick = async () => {
   $('fgSend').disabled = false;
 };
 $('btnLogout').onclick = () => { store.del('ic_code'); store.del('ic_exp'); location.href = location.pathname; }; // 保留帳號和名字，登入畫面會顯示「上次登入」
+/* 首頁：勾了「加入」的群組，下面同一組的「監聽」就自動取消並反灰（加入本來就聽得到，兩個都勾會讓你的聲音送不出去） */
+function syncMonChecks() {
+  const j = new Set([...document.querySelectorAll('[data-join]:checked')].map((x) => x.dataset.join));
+  document.querySelectorAll('[data-mon]').forEach((x) => {
+    const dup = j.has(x.dataset.mon); if (dup) x.checked = false; x.disabled = dup;
+    const lab = x.closest('label'); if (lab) { lab.style.opacity = dup ? '.45' : ''; let t = lab.querySelector('.dupnote'); if (dup && !t) { t = document.createElement('small'); t.className = 'dupnote muted'; t.textContent = '已加入，不用再監聽'; lab.appendChild(t); } if (!dup && t) t.remove(); }
+  });
+}
+document.addEventListener('change', (e) => { if (e.target.matches('[data-join],[data-mon]')) syncMonChecks(); });
 $('btnStart').onclick = () => {
   const j = [...document.querySelectorAll('[data-join]:checked')].map((x) => x.dataset.join);
   let m = [...document.querySelectorAll('[data-mon]:checked')].map((x) => x.dataset.mon);
