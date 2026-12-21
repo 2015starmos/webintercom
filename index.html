@@ -107,6 +107,7 @@
   button.hang { background:#C0392B; border-color:#C0392B; color:#fff; animation: hangp 1s ease-in-out infinite; }
   @keyframes hangp { 50% { opacity:.65; } }
   @keyframes spin { to { transform:rotate(360deg); } }
+  .peer.speaking { outline:2px solid #30A46C; border-radius:10px; background:rgba(48,164,108,.12); }
 </style>
 </head>
 <body>
@@ -116,6 +117,7 @@
   <section id="vLogin" class="hide">
     <div class="card" style="display:flex;flex-direction:column;gap:12px;margin-top:32px">
       <h1>Intercom 通話</h1>
+      <div id="lastUser" class="hide" style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px;font-size:16px"></div>
       <div class="muted">用「員工ID」和「密碼」登入，大小寫要完全一樣。</div>
       <button id="btnFace" class="hide" style="min-height:64px;font-size:18px;font-weight:800;border:2px solid var(--brand)"></button>
       <form id="loginForm" autocomplete="on" style="display:flex;flex-direction:column;gap:12px" onsubmit="return false">
@@ -183,6 +185,7 @@
       <div><div class="muted" id="callKind"></div><h1 id="callName"></h1></div>
       <div class="muted" id="callTimer" style="font-family:Consolas,monospace;font-size:14px;padding-top:4px">00:00</div>
     </div>
+    <div id="talkers" aria-live="polite" style="min-height:48px;display:flex;align-items:center;gap:10px;border-radius:12px;padding:8px 14px;background:#161B22;border:2px solid #262D38;font-size:18px;font-weight:800"><span class="muted" style="font-weight:400">目前沒有人說話</span></div>
     <div class="banner bc hide" id="bcBanner" role="status"></div>
     <div class="banner ifbin hide" id="ifbBanner" role="status"></div>
     <div class="banner mute hide" id="muteBanner" role="status"></div>
@@ -300,7 +303,8 @@ async function login(uid, code, remember) {
   document.documentElement.style.setProperty('--brand', info.brand.color);
   $('logo1').innerHTML = info.brand.logo ? '<img alt="" src="' + esc(info.brand.logo) + '">' : esc((info.brand.title || '?').slice(0, 1));
   $('brandTitle').textContent = info.brand.title;
-  $('meLine').textContent = info.me.name + '・' + info.me.role + (info.me.job ? '・' + info.me.job : '');
+  store.set('ic_name', info.me.name);
+  $('meLine').textContent = '👤 ' + info.me.name + '・' + info.me.role + (info.me.job ? '・' + info.me.job : '');
   const saved = JSON.parse(store.get('ic_join_' + S.uid) || 'null');
   $('myGroups').innerHTML = info.groups.map((g, i) => '<label class="chk"><input type="checkbox" data-join="' + esc(g.id) + '"' + ((saved ? saved.indexOf(g.id) >= 0 : i === 0) ? ' checked' : '') + '><span class="n">' + esc(g.name) + '</span><span class="tag">' + esc(g.mode) + '</span><span class="muted">' + g.members.length + ' 人</span></label>').join('') || '<div class="muted">你目前不在任何群組。</div>';
   $('monBox').classList.toggle('hide', !info.monitorable.length);
@@ -376,7 +380,7 @@ $('fgSend').onclick = async () => {
   catch (e) { $('fgMsg').textContent = e.message; }
   $('fgSend').disabled = false;
 };
-$('btnLogout').onclick = () => { store.del('ic_uid'); store.del('ic_code'); store.del('ic_exp'); location.href = location.pathname; };
+$('btnLogout').onclick = () => { store.del('ic_code'); store.del('ic_exp'); location.href = location.pathname; }; // 保留帳號和名字，登入畫面會顯示「上次登入」
 $('btnStart').onclick = () => {
   const j = [...document.querySelectorAll('[data-join]:checked')].map((x) => x.dataset.join);
   const m = [...document.querySelectorAll('[data-mon]:checked')].map((x) => x.dataset.mon);
@@ -609,6 +613,16 @@ function isLive() {
   if (S.keyLatched) return true;
   return S.talkStyle === '按住說話' ? S.holding : S.talkStyle === '點一下' ? S.latched : S.talkStyle === '聲控' ? (S.voxOn && !S.selfMute) : !S.selfMute;
 }
+/* 說話時把「真正的麥克風音軌」直接接到這條連線；不說話時換回靜音的副本。
+   iPhone 戴 AirPods 時，麥克風的「複製音軌」常常沒有聲音，所以說話時一定用原本那條。 */
+function setSend(rec, on) {
+  rec.track.enabled = on;
+  const live = S.local && S.local.getAudioTracks()[0];
+  const pc = rec.call && rec.call.peerConnection; if (!pc || !live) return;
+  const snd = pc.getSenders().find((x) => x.track && x.track.kind === 'audio') || pc.getSenders()[0]; if (!snd) return;
+  const want = on ? live : rec.track;
+  if (snd.track !== want) snd.replaceTrack(want).catch(() => {});
+}
 function applyTalk() {
   const live = isLive(), ifb = S.ifbTo && canTalk();
   Object.values(S.calls).forEach((rec) => {
@@ -620,7 +634,7 @@ function applyTalk() {
       else if (rec.kind === 'mon-in') on = S.target.has(rec.group);
       else on = peerGroups(rec.uid).some((g) => S.target.has(g));
     }
-    rec.track.enabled = on;
+    setSend(rec, on);
   });
   if (S.sidetone) S.sidetone.gain.value = (!S.mixMinus && (live || ifb)) ? 0.6 : 0;
   if (live) {
@@ -651,7 +665,7 @@ async function startCall(joinIds, monIds) {
   S.peer.on('disconnected', () => { try { S.peer.reconnect(); } catch (e) {} });
   await new Promise((res, rej) => { S.peer.on('open', res); setTimeout(() => rej(new Error('連線伺服器逾時')), 15000); }).catch((e) => err(e.message));
   const names = S.joined.concat(S.monitorIds).map((id) => (gInfo(id) || {}).name).filter(Boolean);
-  $('callKind').textContent = S.joined.length ? (S.monitorIds.length ? '通話＋監聽' : '通話中') : '監聽中・只聽不說';
+  $('callKind').textContent = (S.joined.length ? (S.monitorIds.length ? '通話＋監聽' : '通話中') : '監聽中・只聽不說') + '・' + S.info.me.name + '（' + S.uid + '）';
   $('callName').textContent = names.join('、');
   $('ctlMember').classList.toggle('hide', !S.joined.length);
   $('btnBc').classList.toggle('hide', !S.info.canBroadcast || !S.joined.length);
@@ -1052,12 +1066,25 @@ function meters() {
       $('micBar').classList.toggle('t', v);
     }
   }
+  const now = Date.now(); S.spk = S.spk || {};
   Object.entries(S.calls).forEach(([pid, c]) => {
     if (!c.analyser) return;
     const p = pct(dbfs(c.analyser).rms);
     const el = document.querySelector('[data-m="' + CSS.escape(pid) + '"]');
     if (el) { el.style.width = p + '%'; el.classList.toggle('t', p > 35); }
+    if (p > 35) S.spk[pid] = now + 800;
+    const row = el && el.closest('.peer'); if (row) row.classList.toggle('speaking', (S.spk[pid] || 0) > now);
   });
+  // 誰正在說話（停頓 0.8 秒內還算在說）
+  const names = Object.keys(S.spk).filter((pid) => S.spk[pid] > now && S.calls[pid]).map((pid) => S.calls[pid].name || (onlinePeers()[pid] || {}).name || nameOf(S.calls[pid].uid));
+  const meTalk = isLive() || !!S.ifbTo;
+  const key = (meTalk ? '我|' : '') + [...new Set(names)].join('、');
+  if (key !== S.talkKey) {
+    S.talkKey = key; const tk = $('talkers');
+    const parts = (meTalk ? ['<span style="color:#FF6B6B">🔴 你</span>'] : []).concat([...new Set(names)].map((n) => '<span style="color:#7CF29A">🎙 ' + esc(n) + '</span>'));
+    tk.innerHTML = parts.length ? parts.join('<span class="muted">・</span>') + '<span class="muted" style="font-weight:400;font-size:14px">說話中</span>' : '<span class="muted" style="font-weight:400">目前沒有人說話</span>';
+    tk.style.borderColor = parts.length ? (meTalk ? '#FF6B6B' : '#30A46C') : '#262D38';
+  }
   const s = Math.floor((Date.now() - S.timerStart) / 1000);
   $('callTimer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 }
@@ -1180,6 +1207,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   if (u && c && exp && Date.now() > exp) { store.del('ic_code'); store.del('ic_exp'); $('loginErr').textContent = '登入已超過 24 小時，請重新登入'; $('inUid').value = u; }
   else if (u && c) { try { const keep = exp; await login(u, c, !exp); if (keep) store.set('ic_exp', String(keep)); return; } catch (e) { if (e.message !== 'Failed to fetch') store.del('ic_code'); $('loginErr').textContent = e.message; } }
   $('joinBox').classList.add('hide');
+  { const lu = store.get('ic_uid'), ln = store.get('ic_name'); if (lu && ln) { $('lastUser').innerHTML = '👤 上次登入：<b>' + esc(ln) + '</b>（' + esc(lu) + '）'; $('lastUser').classList.remove('hide'); if (!$('inUid').value) $('inUid').value = lu; } }
   renderFaceBtn();
   if (getFace() && !store.get('ic_code')) $('inUid').value = getFace().uid;
   show('vLogin');
