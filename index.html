@@ -66,6 +66,19 @@
   .ptt.live { background:var(--brand); border-color:var(--brand); color:#1A1205; }
   .ptt.ifbon { background:var(--blue); border-color:var(--blue); color:#06121F; }
   .ptt small { font-size:12px; font-weight:400; opacity:.85; }
+  /* 通話中：說話鍵固定在畫面最下面，不用滑 */
+  #callDock { position:fixed; left:0; right:0; bottom:0; z-index:30; background:rgba(11,14,19,.97); border-top:1px solid var(--line);
+    padding:8px 14px calc(8px + env(safe-area-inset-bottom)); box-shadow:0 -8px 24px rgba(0,0,0,.5); }
+  #callDock > .in { max-width:520px; margin:0 auto; display:flex; flex-direction:column; gap:6px; }
+  #callDock .seg button { min-height:38px; height:38px; font-size:14px; }
+  #callDock .ptt { height:96px; border-radius:18px; flex-direction:row; gap:10px; font-size:22px; }
+  #callDock .ptt small { font-size:13px; display:block; }
+  #dockSpace { height:calc(232px + env(safe-area-inset-bottom)); flex:none; }
+  #callSet > summary { list-style:none; cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-weight:700; font-size:15px; }
+  #callSet > summary::-webkit-details-marker { display:none; }
+  #callSet[open] > summary { margin-bottom:12px; }
+  #callSet > summary::after { content:'展開 ▾'; color:var(--muted); font-size:13px; font-weight:400; }
+  #callSet[open] > summary::after { content:'收起 ▴'; }
   .banner { border-radius:12px; padding:12px 14px; font-weight:700; }
   .banner.bc { background:var(--warn); color:#1A0F05; }
   .banner.mute { background:#3A1E14; border:1px solid var(--warn); color:#FFD2B8; }
@@ -187,11 +200,6 @@
       <div><div class="muted" id="callKind"></div><h1 id="callName"></h1></div>
       <div class="muted" id="callTimer" style="font-family:Consolas,monospace;font-size:14px;padding-top:4px">00:00</div>
     </div>
-    <div id="myMicBox" style="display:flex;align-items:center;gap:10px;border-radius:12px;padding:8px 14px;background:#161B22;border:2px solid #262D38">
-      <span style="font-weight:800;white-space:nowrap">🎙 我的音量</span>
-      <div class="meter" style="flex:1;height:14px"><i id="myBar"></i></div>
-      <span id="myTx" class="muted" style="font-size:13px;white-space:nowrap;min-width:64px;text-align:right">未發話</span>
-    </div>
     <div id="talkers" aria-live="polite" style="min-height:48px;display:flex;align-items:center;gap:10px;border-radius:12px;padding:8px 14px;background:#161B22;border:2px solid #262D38;font-size:18px;font-weight:800"><span class="muted" style="font-weight:400">目前沒有人說話</span></div>
     <div class="banner bc hide" id="bcBanner" role="status"></div>
     <div class="banner ifbin hide" id="ifbBanner" role="status"></div>
@@ -207,7 +215,9 @@
       <details id="offBox"><summary>不在線的成員（可推播呼叫）</summary><div id="offline"></div></details>
     </div>
 
-    <div id="ctlMember" style="display:flex;flex-direction:column;gap:12px">
+    <details id="callSet" class="card">
+      <summary><span>⚙️ 通話設定 <small class="muted" id="setSum" style="font-weight:400"></small></span></summary>
+      <div style="display:flex;flex-direction:column;gap:12px">
       <div><div class="muted" style="margin-bottom:6px">收發模式</div>
         <div class="seg" role="group" aria-label="收發模式" style="grid-template-columns:repeat(3,minmax(0,1fr))" id="segMode"></div></div>
       <div class="grid2">
@@ -215,25 +225,35 @@
         <label class="f">右耳<select id="selRight"></select></label>
       </div>
       <button id="btnMM" aria-pressed="true" class="row between"><span>Mix-Minus（不回送自己的聲音）</span><b id="mmText">開</b></button>
-      <div><div class="muted" style="margin-bottom:6px">發話方式</div>
-        <div class="seg talk" role="group" aria-label="發話方式" id="segTalk"></div></div>
-      <div class="row hide" id="voxRow" style="font-size:12px;color:var(--muted)">
-        <span>我的麥克風</span>
-        <div class="meter"><i id="micBar"></i><span class="thr" id="thrMark"></span></div>
-        <input type="range" id="thr" min="5" max="90" value="45" aria-label="聲控門檻" style="width:90px;min-height:32px;padding:0">
-      </div>
-      <button class="ptt" id="btnTalk"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg><span id="talkText">按住說話</span><small id="talkSub"></small></button>
       <button id="btnKey" aria-pressed="false" class="row between"><span>耳機按鍵說話（按一下開麥、再按一下關）</span><b id="keyText">關</b></button>
-      <div class="row between"><span>麥克風靈敏度<small class="muted" style="display:block">戴 AirPods／藍牙耳機請用「標準」。用手機麥克風、說話很小聲時才選「高」</small></span><select id="selBoost" style="width:auto"><option value="1">標準（建議）</option><option value="2">高</option><option value="3.5">很高</option></select></div>
+      <div class="row between"><span>麥克風靈敏度<small class="muted" style="display:block">像攝影棚對講機一樣，小聲講對方就聽得清楚。周圍很吵時改「高」或「標準」</small></span><select id="selBoost" style="width:auto"><option value="1">標準</option><option value="2">高</option><option value="3">很高（建議）</option><option value="5">超靈敏（悄悄話）</option></select></div>
       <button id="btnWake" aria-pressed="true" class="row between"><span>螢幕保持亮著（不會自動鎖屏，才不會斷線）</span><b id="wakeText">開</b></button>
       <div class="muted" style="font-size:13px">沒按「離開通話」前，關掉或被系統關掉的 App 再打開會自動回到通話，隨時可以被呼叫。</div>
     </div>
+    </details>
 
     <div class="stat"><span id="stQ">品質 —</span><span id="stNet">遺失 —・延遲 —</span></div>
     <button id="btnFixAudio" style="width:100%">🎧 換了耳機或沒聲音？按這裡重新接上</button>
     <div class="row">
       <button id="btnBc" class="hide" style="flex:1">緊急廣播</button>
       <button id="btnLeave" class="danger" style="flex:1">離開通話</button>
+    </div>
+    <div id="ctlMember">
+      <div id="dockSpace"></div>
+      <div id="callDock"><div class="in">
+    <div id="myMicBox" style="display:flex;align-items:center;gap:10px;border-radius:12px;padding:4px 12px;background:#161B22;border:2px solid #262D38">
+      <span style="font-weight:800;white-space:nowrap">🎙 我的音量</span>
+      <div class="meter" style="flex:1;height:12px"><i id="myBar"></i></div>
+      <span id="myTx" class="muted" style="font-size:13px;white-space:nowrap;min-width:64px;text-align:right">未發話</span>
+    </div>
+        <div class="seg talk" role="group" aria-label="發話方式" id="segTalk" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
+      <div class="row hide" id="voxRow" style="font-size:12px;color:var(--muted)">
+        <span>我的麥克風</span>
+        <div class="meter"><i id="micBar"></i><span class="thr" id="thrMark"></span></div>
+        <input type="range" id="thr" min="5" max="90" value="45" aria-label="聲控門檻" style="width:90px;min-height:32px;padding:0">
+      </div>
+      <button class="ptt" id="btnTalk"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg><span id="talkText">按住說話</span><small id="talkSub"></small></button>
+      </div></div>
     </div>
   </section>
 
@@ -501,31 +521,31 @@ async function getMic() {
   return s;
 }
 /* 麥克風 → 放大 → 壓縮（小聲變大聲、大聲不爆音）→ 送出去的聲音。分析器接在處理後，所以「我的音量」就是對方聽到的大小 */
-S.boost = +(store.get('ic_boost2') || 1); // 預設「標準」：直接送原本的麥克風，AirPods／藍牙耳機最穩
+S.boost = +(store.get('ic_boost3') || 3); // 預設「很高」：小聲講話對方也聽得清楚（像攝影棚對講機）
 function wireMic() {
   try { S.micSrc && S.micSrc.disconnect(); } catch (e) {}
   S.micSrc = S.ctx.createMediaStreamSource(S.local);
   if (!S.boostGain) {
     S.boostGain = S.ctx.createGain();
     S.comp = S.ctx.createDynamicsCompressor();
-    S.comp.threshold.value = -30; S.comp.knee.value = 12; S.comp.ratio.value = 6; S.comp.attack.value = 0.003; S.comp.release.value = 0.25;
+    S.comp.threshold.value = -35; S.comp.knee.value = 10; S.comp.ratio.value = 6; S.comp.attack.value = 0.002; S.comp.release.value = 0.2;
+    // 壓縮後再補音量（小聲拉大、大聲壓住），最後加一道限幅，放很大也不會爆音
+    S.makeup = S.ctx.createGain(); S.makeup.gain.value = 2;
+    S.limit = S.ctx.createDynamicsCompressor(); S.limit.threshold.value = -3; S.limit.knee.value = 0; S.limit.ratio.value = 20; S.limit.attack.value = 0.001; S.limit.release.value = 0.1;
     S.txDest = S.ctx.createMediaStreamDestination();
     S.micAnalyser = S.ctx.createAnalyser(); S.micAnalyser.fftSize = 1024;
     S.sidetone = S.ctx.createGain(); S.sidetone.gain.value = 0; S.sidetone.connect(S.ctx.destination);
-    S.boostGain.connect(S.comp); S.comp.connect(S.txDest); S.comp.connect(S.micAnalyser); S.comp.connect(S.sidetone);
+    S.boostGain.connect(S.comp); S.comp.connect(S.makeup); S.makeup.connect(S.limit); S.limit.connect(S.txDest); S.limit.connect(S.micAnalyser); S.limit.connect(S.sidetone);
   }
-  S.boostGain.gain.value = APPLE_MOBILE ? 1 : S.boost; // iPhone 不放大，「我的音量」就是實際送出的大小
+  S.boostGain.gain.value = S.boost;
   S.micSrc.connect(S.boostGain);
   if (S.ctx.onstatechange == null) S.ctx.onstatechange = () => { if (S.peer && S.ctx.state !== 'running') setTimeout(() => S.ctx.resume().catch(() => {}), 300); if (S.peer) applyTalk(); };
 }
-/* 要送出去的音軌。
-   iPhone／iPad：一律送原本的麥克風。iPhone 戴 AirPods 時，經過網頁放大處理的聲音送出去會變成沒聲音，
-   所以 iPhone 改用系統內建的自動音量（autoGainControl），不另外放大。
-   Android、電腦：靈敏度選「高／很高」時送放大後的聲音。 */
-const APPLE_MOBILE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+/* 要送出去的音軌：聲音引擎在跑時，一律送「處理後」的聲音（iPhone 戴 AirPods 也是這條最穩，
+   直接送原本的麥克風在 AirPods 會變成別人聽不到）。聲音引擎還沒啟動時才送原本的麥克風。 */
 function txTrack() {
   const raw = S.local && S.local.getAudioTracks()[0];
-  if (!APPLE_MOBILE && S.boost > 1 && S.txDest && S.ctx && S.ctx.state === 'running') return S.txDest.stream.getAudioTracks()[0] || raw;
+  if (S.txDest && S.ctx && S.ctx.state === 'running') return S.txDest.stream.getAudioTracks()[0] || raw;
   return raw;
 }
 /* 沒有點過畫面時，手機不讓網頁出聲：蓋一層「點一下開始聽到聲音」 */
@@ -1065,6 +1085,8 @@ function buildControls() {
   const styles = S.handsFree ? ['按住說話', '點一下', '聲控', '常開'] : ['按住說話'];
   $('segTalk').style.gridTemplateColumns = 'repeat(' + styles.length + ',minmax(0,1fr))';
   $('segTalk').innerHTML = styles.map((m) => '<button data-talk="' + m + '" aria-pressed="' + (S.talkStyle === m) + '">' + m + '</button>').join('');
+  $('segTalk').classList.toggle('hide', styles.length < 2);
+  $('setSum').textContent = '・' + S.mode + '・左 ' + S.left + '／右 ' + S.right + (S.mixMinus ? '' : '・Mix-Minus 關');
   const opts = ['全部混音', '導播', '攝影', '音控', '記者', '工程', '主管', '靜音'];
   [['selLeft', S.left], ['selRight', S.right]].forEach(([id, v]) => { $(id).innerHTML = opts.map((o) => '<option' + (o === v ? ' selected' : '') + '>' + o + '</option>').join(''); });
   $('btnMM').setAttribute('aria-pressed', S.mixMinus); $('mmText').textContent = S.mixMinus ? '開' : '關';
@@ -1248,10 +1270,11 @@ $('btnBc').onclick = async () => {
   } catch (e) { err(e.message); }
 };
 $('selBoost').value = String(S.boost);
-if (APPLE_MOBILE) { $('selBoost').disabled = true; $('selBoost').innerHTML = '<option>自動</option>'; $('selBoost').closest('.row').querySelector('small').textContent = 'iPhone 使用系統內建的自動音量（戴 AirPods 時最穩定），不能另外調整'; }
-$('selBoost').onchange = (e) => { S.boost = +e.target.value; store.set('ic_boost2', String(S.boost)); if (S.boostGain) S.boostGain.gain.value = APPLE_MOBILE ? 1 : S.boost; applyTalk(); toast('麥克風靈敏度：' + e.target.selectedOptions[0].text); };
+$('selBoost').onchange = (e) => { S.boost = +e.target.value; store.set('ic_boost3', String(S.boost)); if (S.boostGain) S.boostGain.gain.value = S.boost; applyTalk(); toast('麥克風靈敏度：' + e.target.selectedOptions[0].text); };
 $('btnFixAudio').onclick = () => audioRecover('');
 $('btnLeave').onclick = leave;
+/* 下方說話區高度會變（聲控列出現時），讓上面內容留出一樣高的空間，才不會被蓋住 */
+if (window.ResizeObserver) new ResizeObserver(() => { const h = $('callDock').offsetHeight; if (h) $('dockSpace').style.height = (h + 8) + 'px'; }).observe($('callDock'));
 async function leave() {
   clearInterval(S.tickTimer); clearInterval(S.meterTimer); clearInterval(S.statTimer);
   ifbStop();
