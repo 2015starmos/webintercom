@@ -391,7 +391,7 @@ $('fgSend').onclick = async () => {
 $('btnLogout').onclick = () => { store.del('ic_code'); store.del('ic_exp'); location.href = location.pathname; }; // 保留帳號和名字，登入畫面會顯示「上次登入」
 $('btnStart').onclick = () => {
   const j = [...document.querySelectorAll('[data-join]:checked')].map((x) => x.dataset.join);
-  const m = [...document.querySelectorAll('[data-mon]:checked')].map((x) => x.dataset.mon);
+  let m = [...document.querySelectorAll('[data-mon]:checked')].map((x) => x.dataset.mon);
   if (!j.length && !m.length) { $('homeErr').textContent = '請至少勾選一個群組'; return; }
   $('homeErr').textContent = '';
   store.set('ic_join_' + S.uid, JSON.stringify(j));
@@ -688,8 +688,9 @@ function applyTalk() {
 /* ---------------- 開始通話 ---------------- */
 async function startCall(joinIds, monIds) {
   err(''); $('homeErr').textContent = '';
-  S.joined = joinIds.filter((id) => S.info.groups.some((g) => g.id === id));
-  S.monitorIds = monIds.filter((id) => S.info.monitorable.some((g) => g.id === id));
+  S.joined = [...new Set(joinIds)].filter((id) => S.info.groups.some((g) => g.id === id));
+  // 同一個群組不能同時「加入」又「監聽」：監聽是只聽不說，會把你的聲音擋掉（別人聽不到你）
+  S.monitorIds = [...new Set(monIds)].filter((id) => S.joined.indexOf(id) < 0 && S.info.monitorable.some((g) => g.id === id));
   if (!S.joined.length && !S.monitorIds.length) { err('你沒有這個群組的權限'); return; }
   S.target = new Set(S.joined);
   const first = S.info.groups.find((g) => g.id === S.joined[0]);
@@ -761,6 +762,7 @@ function dial(p, kind, extra) {
   if (!call) return;
   if (kind === 'broadcast') { S.calls[call.peer] = { call, uid: p.uid, kind: 'bc-out', track: st.getAudioTracks()[0] }; call.on('close', () => drop(call.peer)); applyTalk(); return; }
   track(call, { uid: p.uid, name: p.name, job: p.job, kind: 'member', lg: extra && extra.lg, mine: true }, kind === 'monitor' ? null : st);
+  if (kind === 'monitor' && S.calls[call.peer]) S.calls[call.peer].monOut = true;
 }
 /* 對講機模式：說話時才連到大群組的每個人 */
 function connectLarge(gid) {
@@ -907,7 +909,12 @@ async function answer(ok, timeout) {
   if (!ok || !c.groupId) return;
   if (!S.info.groups.some((g) => g.id === c.groupId)) return toast('你不在這個群組，無法加入');
   if (!S.peer) return startCall([c.groupId], []);
-  if (S.joined.indexOf(c.groupId) < 0) { S.joined.push(c.groupId); S.target.add(c.groupId); buildControls(); renderStrips(); saveInCall(); tick(); }
+  if (S.joined.indexOf(c.groupId) < 0) {
+    // 原本是監聽這組 → 改成加入，並把只聽的監聽連線換掉，聲音才送得出去
+    const wasMon = S.monitorIds.indexOf(c.groupId) >= 0;
+    if (wasMon) { S.monitorIds = S.monitorIds.filter((g) => g !== c.groupId); Object.keys(S.calls).forEach((pid) => { const r = S.calls[pid]; if (r.kind === 'mon-in' || r.monOut) drop(pid); }); }
+    S.joined.push(c.groupId); S.target.add(c.groupId); buildControls(); renderStrips(); saveInCall(); tick();
+  }
   toast('已接聽 ' + (c.fromName || ''));
 }
 $('ringYes').onclick = () => answer(true);
@@ -1121,6 +1128,7 @@ function meters() {
     const bar = $('myBar'); bar.style.width = lv + '%'; bar.classList.toggle('t', meTalkNow && lv > 25);
     const tx = $('myTx'), box = $('myMicBox');
     if (!meTalkNow) { tx.textContent = '未發話'; tx.style.color = ''; box.style.borderColor = '#262D38'; }
+    else if (S.ctx && S.ctx.state !== 'running') { tx.textContent = '👆 點一下畫面'; tx.style.color = '#FFD08A'; box.style.borderColor = '#FFD08A'; }
     else if (!Object.keys(S.calls).length) { tx.textContent = '沒有連線'; tx.style.color = '#FFB38A'; box.style.borderColor = '#FFB38A'; }
     else if (S.txOk === false) { tx.textContent = '⚠ 沒送出'; tx.style.color = '#FF6B6B'; box.style.borderColor = '#FF6B6B'; }
     else { tx.textContent = '✓ 傳送中'; tx.style.color = '#7CF29A'; box.style.borderColor = '#30A46C'; }
