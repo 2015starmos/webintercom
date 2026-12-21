@@ -227,6 +227,7 @@
       <button id="btnMM" aria-pressed="true" class="row between"><span>Mix-Minus（不回送自己的聲音）</span><b id="mmText">開</b></button>
       <button id="btnKey" aria-pressed="false" class="row between"><span>耳機按鍵說話（按一下開麥、再按一下關）</span><b id="keyText">關</b></button>
       <div class="row between"><span>麥克風靈敏度<small class="muted" style="display:block">像攝影棚對講機一樣，小聲講對方就聽得清楚。周圍很吵時改「高」或「標準」</small></span><select id="selBoost" style="width:auto"><option value="1">標準</option><option value="2">高</option><option value="3">很高（建議）</option><option value="5">超靈敏（悄悄話）</option></select></div>
+      <div class="row between"><span>指向性收音<small class="muted" style="display:block">只收你嘴巴前面的聲音，旁邊說話、冷氣、鍵盤聲會被濾掉。小聲說話一樣收得到</small></span><select id="selFocus" style="width:auto"><option value="std">標準（建議）</option><option value="strong">強（很吵的現場）</option><option value="off">關</option></select></div>
       <button id="btnWake" aria-pressed="true" class="row between"><span>螢幕保持亮著（不會自動鎖屏，才不會斷線）</span><b id="wakeText">開</b></button>
       <div class="muted" style="font-size:13px">沒按「離開通話」前，關掉或被系統關掉的 App 再打開會自動回到通話，隨時可以被呼叫。</div>
     </div>
@@ -513,7 +514,7 @@ async function ensureAudio(needMic) {
 function setCallSession() { try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {} }
 async function getMic() {
   setCallSession();
-  const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true } });
   const t = s.getAudioTracks()[0];
   S.lastMicAt = Date.now();
   // 只在「真的被系統關掉很久」時才自動重接，而且有冷卻時間，避免一直重開麥克風
@@ -535,11 +536,57 @@ function wireMic() {
     S.txDest = S.ctx.createMediaStreamDestination();
     S.micAnalyser = S.ctx.createAnalyser(); S.micAnalyser.fftSize = 1024;
     S.sidetone = S.ctx.createGain(); S.sidetone.gain.value = 0; S.sidetone.connect(S.ctx.destination);
+    // 指向性收音：低頻濾波 → AI 降噪（RNNoise）→ 近講門，接在放大之前，旁邊的雜音就不會被一起放大
+    S.inNode = S.ctx.createGain();
+    S.hp = S.ctx.createBiquadFilter(); S.hp.type = 'highpass'; S.hp.frequency.value = 110; S.hp.Q.value = 0.7;
     S.boostGain.connect(S.comp); S.comp.connect(S.makeup); S.makeup.connect(S.limit); S.limit.connect(S.txDest); S.limit.connect(S.micAnalyser); S.limit.connect(S.sidetone);
   }
   S.boostGain.gain.value = S.boost;
-  S.micSrc.connect(S.boostGain);
+  S.micSrc.connect(S.inNode);
+  applyFocus(); setupFocus();
   if (S.ctx.onstatechange == null) S.ctx.onstatechange = () => { if (S.peer && S.ctx.state !== 'running') setTimeout(() => S.ctx.resume().catch(() => {}), 300); if (S.peer) applyTalk(); };
+}
+/* ---------------- 指向性收音 ----------------
+   手機、耳機的麥克風本身是全方向的，這裡用軟體做到「只收嘴巴前面的聲音」：
+   1. 低頻濾波：去掉冷氣、車子、桌面震動的低頻嗡嗡聲
+   2. AI 降噪（RNNoise）：把不是人聲的雜音拿掉（鍵盤、風扇、環境聲）
+   3. 近講門：持續量背景有多吵，只有比背景大很多的聲音（你貼著麥克風說話）才送出去，
+      旁邊同事講話、遠處的聲音因為比較小，會被擋掉。看的是「比背景大多少」，所以小聲說話一樣過。
+   這三段都在「放大」之前，所以靈敏度設定不變，但雜音不會被一起放大。 */
+S.focus = store.get('ic_focus') || 'std'; // off／std／strong
+const FOCUS_SET = { std: { margin: 12, range: 16, closed: 0.03 }, strong: { margin: 15, range: 12, closed: 0.008 } };
+async function setupFocus() {
+  if (S.focusReady || S.focusLoading || !S.ctx || !S.ctx.audioWorklet) return;
+  S.focusLoading = true;
+  try {
+    await S.ctx.audioWorklet.addModule('ns/voicegate.js');
+    S.gate = new AudioWorkletNode(S.ctx, 'webtalk-voicegate', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    S.gate.port.onmessage = (e) => { S.gateOpen = e.data.open; };
+  } catch (e) { S.gate = null; }
+  // AI 降噪模型是用 48kHz 訓練的，聲音引擎是 48kHz 才開（手機、電腦幾乎都是）
+  if (S.ctx.sampleRate === 48000) {
+    try {
+      const simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+      const [bin] = await Promise.all([fetch(simd ? 'ns/rnnoise_simd.wasm' : 'ns/rnnoise.wasm').then((r) => { if (!r.ok) throw 0; return r.arrayBuffer(); }), S.ctx.audioWorklet.addModule('ns/rnnoise-worklet.js')]);
+      const rn = new AudioWorkletNode(S.ctx, '@sapphi-red/web-noise-suppressor/rnnoise', { processorOptions: { maxChannels: 1, wasmBinary: bin }, outputChannelCount: [1] });
+      // 先試跑：確定 AI 降噪真的有出聲音才接上去，失敗就不用（絕不能因為降噪讓對方聽不到）
+      const probe = S.ctx.createAnalyser(); probe.fftSize = 2048; S.inNode.connect(S.hp); S.hp.connect(rn); rn.connect(probe);
+      const buf = new Float32Array(probe.fftSize); let ok = false;
+      for (let i = 0; i < 100 && !ok; i++) { await new Promise((r) => setTimeout(r, 200)); if (S.ctx.state !== 'running') continue; probe.getFloatTimeDomainData(buf); ok = buf.some((v) => v !== 0); }
+      try { S.hp.disconnect(rn); rn.disconnect(); } catch (e) {}
+      S.rn = ok ? rn : null;
+    } catch (e) { S.rn = null; }
+  }
+  S.focusLoading = false; S.focusReady = true;
+  applyFocus();
+}
+function applyFocus() {
+  if (!S.inNode) return;
+  [S.inNode, S.hp, S.rn, S.gate].forEach((n) => { try { n && n.disconnect(); } catch (e) {} });
+  if (S.focus === 'off') { S.inNode.connect(S.boostGain); return; }
+  const chain = [S.inNode, S.hp, S.rn, S.gate, S.boostGain].filter(Boolean);
+  for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
+  if (S.gate) S.gate.port.postMessage(Object.assign({ on: true }, FOCUS_SET[S.focus] || FOCUS_SET.std));
 }
 /* 要送出去的音軌：聲音引擎在跑時，一律送「處理後」的聲音（iPhone 戴 AirPods 也是這條最穩，
    直接送原本的麥克風在 AirPods 會變成別人聽不到）。聲音引擎還沒啟動時才送原本的麥克風。 */
@@ -1086,7 +1133,7 @@ function buildControls() {
   $('segTalk').style.gridTemplateColumns = 'repeat(' + styles.length + ',minmax(0,1fr))';
   $('segTalk').innerHTML = styles.map((m) => '<button data-talk="' + m + '" aria-pressed="' + (S.talkStyle === m) + '">' + m + '</button>').join('');
   $('segTalk').classList.toggle('hide', styles.length < 2);
-  $('setSum').textContent = '・' + S.mode + '・左 ' + S.left + '／右 ' + S.right + (S.mixMinus ? '' : '・Mix-Minus 關');
+  $('setSum').textContent = '・' + S.mode + '・左 ' + S.left + '／右 ' + S.right + (S.mixMinus ? '' : '・Mix-Minus 關') + '・指向性' + ({ std: '標準', strong: '強', off: '關' }[S.focus] || '');
   const opts = ['全部混音', '導播', '攝影', '音控', '記者', '工程', '主管', '靜音'];
   [['selLeft', S.left], ['selRight', S.right]].forEach(([id, v]) => { $(id).innerHTML = opts.map((o) => '<option' + (o === v ? ' selected' : '') + '>' + o + '</option>').join(''); });
   $('btnMM').setAttribute('aria-pressed', S.mixMinus); $('mmText').textContent = S.mixMinus ? '開' : '關';
@@ -1157,7 +1204,7 @@ function meters() {
   { // 我的音量（處理後、對方聽到的大小）＋ 有沒有真的送出去
     const meTalkNow = isLive() || !!S.ifbTo;
     const lv = S.micAnalyser && S.ctx && S.ctx.state === 'running' ? pct(S.micDb != null ? S.micDb : dbfs(S.micAnalyser).rms) : (S.txLevel || 0);
-    const bar = $('myBar'); bar.style.width = lv + '%'; bar.classList.toggle('t', meTalkNow && lv > 25);
+    S.myLevel = lv; const bar = $('myBar'); bar.style.width = lv + '%'; bar.classList.toggle('t', meTalkNow && lv > 25);
     const tx = $('myTx'), box = $('myMicBox');
     if (!meTalkNow) { tx.textContent = '未發話'; tx.style.color = ''; box.style.borderColor = '#262D38'; }
     else if (S.ctx && S.ctx.state !== 'running') { tx.textContent = '👆 點一下畫面'; tx.style.color = '#FFD08A'; box.style.borderColor = '#FFD08A'; }
@@ -1260,6 +1307,36 @@ talk.addEventListener('click', () => {
 talk.addEventListener('keydown', (e) => { if (e.code === 'Space' && S.talkStyle === '按住說話' && canTalk() && !e.repeat) { e.preventDefault(); S.holding = true; applyTalk(); } });
 talk.addEventListener('keyup', (e) => { if (e.code === 'Space' && S.holding) { S.holding = false; applyTalk(); } });
 
+/* ---------------- 電腦版（WebTalk.exe）用的控制介面：浮動說話鈕、快捷鍵 ---------------- */
+window.WebTalkAPI = {
+  version: 1,
+  state() {
+    const inCall = !!S.peer && !$('vCall').classList.contains('hide');
+    const tk = $('talkers'); const talkers = tk && !tk.querySelector('.muted') ? tk.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+    return { inCall, can: inCall && canTalk(), live: inCall && canTalk() && isLive(), style: S.talkStyle, mode: S.mode,
+      group: inCall ? $('callName').textContent : '', talkers, ringing: !$('ring').classList.contains('hide'),
+      ringWho: $('ringWho').textContent, level: S.myLevel || 0 };
+  },
+  /* 按住：任何發話方式都能「按著講、放開停」 */
+  hold(on) {
+    if (!S.peer || !canTalk()) return false;
+    on = !!on;
+    if (S.talkStyle === '按住說話') S.holding = on;
+    else if (S.talkStyle === '點一下') S.latched = on;
+    else S.selfMute = !on;
+    applyTalk(); return true;
+  },
+  /* 按一下開、再按一下關 */
+  toggle() {
+    if (!S.peer || !canTalk()) return false;
+    if (S.talkStyle === '按住說話') S.holding = !S.holding;
+    else if (S.talkStyle === '點一下') S.latched = !S.latched;
+    else S.selfMute = !S.selfMute;
+    applyTalk(); return true;
+  },
+  answer() { const b = $('ringYes'); if (b && !$('ring').classList.contains('hide')) b.click(); },
+};
+
 $('btnBc').onclick = async () => {
   const on = !(S.broadcast && S.broadcast.by === S.uid);
   if (on && !confirm('確定對全公司發起緊急廣播？不在線的人也會收到推播。')) return;
@@ -1270,6 +1347,8 @@ $('btnBc').onclick = async () => {
   } catch (e) { err(e.message); }
 };
 $('selBoost').value = String(S.boost);
+$('selFocus').value = S.focus;
+$('selFocus').onchange = (e) => { S.focus = e.target.value; store.set('ic_focus', S.focus); applyFocus(); buildControls(); toast('指向性收音：' + e.target.selectedOptions[0].text); };
 $('selBoost').onchange = (e) => { S.boost = +e.target.value; store.set('ic_boost3', String(S.boost)); if (S.boostGain) S.boostGain.gain.value = S.boost; applyTalk(); toast('麥克風靈敏度：' + e.target.selectedOptions[0].text); };
 $('btnFixAudio').onclick = () => audioRecover('');
 $('btnLeave').onclick = leave;
