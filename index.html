@@ -153,6 +153,14 @@
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
       <h2>我的帳號</h2>
       <div class="row between"><span>待機時被呼叫會響（推播）</span><button class="small" id="btnPush">開啟</button></div>
+      <div class="row between"><span>LINE 通知<small class="muted" id="lineNote" style="display:block">有人呼叫你時，也用 LINE 傳訊息通知（所有手機都會響）</small></span><button class="small" id="btnLine">綁定</button></div>
+      <div id="lineBox" class="hide" style="border:2px solid #06C755;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px">
+        <div style="font-weight:700">LINE 綁定碼（10 分鐘內有效）</div>
+        <div id="lineCode" class="mono" style="font-size:40px;font-weight:900;letter-spacing:6px;text-align:center;color:#06C755"></div>
+        <a id="lineAdd" class="btn" target="_blank" rel="noopener" style="display:block;text-align:center;background:#06C755;color:#fff;border-radius:10px;padding:12px;font-weight:700;text-decoration:none">① 加官方帳號好友</a>
+        <a id="lineSend" target="_blank" rel="noopener" style="display:block;text-align:center;background:#1E2530;border:2px solid #06C755;color:#E6EAF0;border-radius:10px;padding:12px;font-weight:700;text-decoration:none">② 把綁定碼傳給官方帳號</a>
+        <div class="muted" id="lineHow"></div>
+      </div>
       <div class="row between"><span>測試推播<small class="muted" style="display:block">按下後 5 秒內把手機鎖屏，看會不會跳通知、震動</small></span><button class="small" id="btnPushTest">測試</button></div>
       <div class="muted" id="pushState"></div>
       <div class="row between"><span>登入密碼</span><button class="small" id="btnCode">變更</button></div>
@@ -291,7 +299,7 @@ async function login(uid, code, remember) {
   else { const sv = savedInCall(); if (sv && ((sv.j || []).length || (sv.m || []).length)) { await startCall(sv.j || [], sv.m || []); if (S.peer) toast(S.ctx && S.ctx.state !== 'running' ? '已自動回到通話：點一下畫面就會有聲音' : '已自動回到通話，隨時可以被呼叫'); else clearInCall(); } }
 }
 function renderAccount() {
-  renderTorch();
+  renderTorch(); renderLine();
   const p = !('Notification' in window) ? 'unsupported' : Notification.permission;
   $('btnPush').textContent = p === 'granted' ? '重新登記' : '開啟';
   $('pushState').textContent = !S.cfg.firebase ? '管理員尚未設定推播。' : p === 'unsupported' ? '這個瀏覽器不支援推播（iPhone 請先加入主畫面，再從主畫面開啟）。' : p === 'granted' ? '已開啟：待機時有人呼叫，手機會跳通知並震動。' : p === 'denied' ? '你封鎖了通知，請到瀏覽器設定打開。' : '尚未開啟。';
@@ -350,6 +358,34 @@ async function refreshPushToken(ask) {
   renderAccount();
 }
 $('btnPush').onclick = () => refreshPushToken(true);
+
+/* ---------------- LINE 通知綁定 ---------------- */
+function renderLine() {
+  const me = S.info && S.info.me; if (!me) return;
+  const on = !!(S.cfg && S.cfg.lineBot);
+  $('btnLine').disabled = !on && !me.line;
+  $('btnLine').textContent = me.line ? '解除' : '綁定';
+  $('lineNote').textContent = !on && !me.line ? '管理員還沒設定 LINE 官方帳號' : me.line ? '✅ 已綁定' + (me.lineName ? '：' + me.lineName : '') + '。有人呼叫你時，LINE 會通知你' : '有人呼叫你時，也用 LINE 傳訊息通知（所有手機都會響）';
+}
+$('btnLine').onclick = async () => {
+  const me = S.info.me;
+  if (me.line) {
+    if (!confirm('解除 LINE 通知？之後有人呼叫你，LINE 不會再通知。')) return;
+    try { await api('c_unbind'); me.line = false; me.lineName = ''; renderLine(); toast('已解除 LINE 通知'); } catch (e) { toast(e.message); }
+    return;
+  }
+  try {
+    const r = await api('c_linecode');
+    $('lineCode').textContent = r.code; $('lineAdd').href = r.addUrl; $('lineSend').href = r.sendUrl;
+    $('lineHow').innerHTML = '先按 ① 加 <b>' + esc(r.botId) + '</b> 為好友，再按 ② 送出訊息。<br>或在 LINE 對官方帳號直接打：<b>綁定 ' + esc(r.code) + '</b>';
+    $('lineBox').classList.remove('hide');
+    clearInterval(S.lineWait); const t0 = Date.now();
+    S.lineWait = setInterval(async () => {
+      if (Date.now() - t0 > 600000) { clearInterval(S.lineWait); $('lineBox').classList.add('hide'); return; }
+      try { const st = await api('c_linestatus'); if (st.bound) { clearInterval(S.lineWait); me.line = true; me.lineName = st.name; $('lineBox').classList.add('hide'); renderLine(); toast('✅ LINE 綁定成功'); } } catch (e) {}
+    }, 3000);
+  } catch (e) { toast(e.message); }
+};
 $('btnPushTest').onclick = async () => {
   $('btnPushTest').disabled = true; $('acctMsg').textContent = '5 秒後送出，現在可以鎖屏…';
   try { await api('c_pushtest'); $('acctMsg').textContent = '✓ 推播已送出，手機應該有跳通知'; }
