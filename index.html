@@ -116,10 +116,13 @@
     <div class="card" style="display:flex;flex-direction:column;gap:12px;margin-top:32px">
       <h1>Intercom 通話</h1>
       <div class="muted">用「員工ID」和「密碼」登入，大小寫要完全一樣。</div>
-      <label class="f">員工ID<input id="inUid" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-      <label class="f">密碼<input id="inCode" type="password" autocomplete="current-password"></label>
-      <div class="muted">登入後 24 小時內，關掉網頁再打開都不用重新登入。</div>
-      <button class="primary" id="btnLogin">登入</button>
+      <button id="btnFace" class="hide" style="min-height:64px;font-size:18px;font-weight:800;border:2px solid var(--brand)"></button>
+      <form id="loginForm" autocomplete="on" style="display:flex;flex-direction:column;gap:12px" onsubmit="return false">
+      <label class="f">員工ID<input id="inUid" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+      <label class="f">密碼<input id="inCode" name="password" type="password" autocomplete="current-password"></label>
+      <div class="muted">登入後 24 小時內不用重新登入。iPhone 第一次登入時選「儲存密碼」，之後點欄位就能用 Face ID 自動填入。</div>
+      <button class="primary" id="btnLogin" type="submit">登入</button>
+      </form>
       <div class="err" id="loginErr" role="alert"></div>
       <div class="muted" style="text-align:center">還沒有帳號？<a href="register.html" style="color:#9CC8FF">申請註冊</a>　｜　<a href="#" id="lnkForgot" style="color:#9CC8FF">忘記密碼？</a></div>
       <div id="forgotBox" class="hide" style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:12px">
@@ -153,6 +156,7 @@
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
       <h2>我的帳號</h2>
       <div class="row between"><span>待機時被呼叫會響（推播）</span><button class="small" id="btnPush">開啟</button></div>
+      <div class="row between"><span id="faceTitle">Face ID／指紋登入<small class="muted" id="faceNote" style="display:block"></small></span><button class="small" id="btnFaceSet">開啟</button></div>
       <div class="row between"><span>LINE 通知<small class="muted" id="lineNote" style="display:block">有人呼叫你時，也用 LINE 傳訊息通知（所有手機都會響）</small></span><button class="small" id="btnLine">綁定</button></div>
       <div id="lineBox" class="hide" style="border:2px solid #06C755;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px">
         <div style="font-weight:700">LINE 綁定碼（10 分鐘內有效）</div>
@@ -300,7 +304,7 @@ async function login(uid, code, remember) {
   else { const sv = savedInCall(); if (sv && ((sv.j || []).length || (sv.m || []).length)) { await startCall(sv.j || [], sv.m || []); if (S.peer) toast(S.ctx && S.ctx.state !== 'running' ? '已自動回到通話：點一下畫面就會有聲音' : '已自動回到通話，隨時可以被呼叫'); else clearInCall(); } }
 }
 function renderAccount() {
-  renderTorch(); renderLine();
+  renderTorch(); renderLine(); renderFaceRow(); $('faceTitle').firstChild.textContent = BIO + ' 登入';
   const p = !('Notification' in window) ? 'unsupported' : Notification.permission;
   $('btnPush').textContent = p === 'granted' ? '重新登記' : '開啟';
   $('pushState').textContent = !S.cfg.firebase ? '管理員尚未設定推播。' : p === 'unsupported' ? '這個瀏覽器不支援推播（iPhone 請先加入主畫面，再從主畫面開啟）。' : p === 'granted' ? '已開啟：待機時有人呼叫，手機會跳通知並震動。' : p === 'denied' ? '你封鎖了通知，請到瀏覽器設定打開。' : '尚未開啟。';
@@ -312,7 +316,41 @@ $('btnLogin').onclick = async () => {
   catch (e) { $('loginErr').textContent = e.message === 'Failed to fetch' ? '連不到伺服器，請確認 Apps Script 部署的存取權是「任何人」。' : e.message; }
   $('btnLogin').disabled = false;
 };
-$('inCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnLogin').click(); });
+/* ---------------- Face ID／指紋登入 ----------------
+   在這台手機開啟後：用手機的 Face ID、Touch ID 或指紋驗證本人，通過才用存在這台手機的帳密登入（不會傳生物資料出去）。 */
+const IS_ANDROID = /Android/.test(navigator.userAgent);
+const BIO = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? 'Face ID' : IS_ANDROID ? '指紋／臉部辨識' : '裝置解鎖';
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const rnd = () => crypto.getRandomValues(new Uint8Array(32));
+function getFace() { try { return JSON.parse(store.get('ic_face') || 'null'); } catch (e) { return null; } }
+async function faceAvailable() { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { return false; } }
+async function faceEnable() {
+  const name = (S.info && S.info.me.name) || S.uid;
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: rnd(), rp: { name: 'Intercom', id: location.hostname },
+    user: { id: new TextEncoder().encode(S.uid), name: S.uid, displayName: name },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, timeout: 60000 } });
+  store.set('ic_face', JSON.stringify({ uid: S.uid, code: S.code, name, id: b64u(cred.rawId) }));
+}
+async function faceLogin() {
+  const f = getFace(); if (!f) return;
+  $('loginErr').textContent = '';
+  try {
+    await navigator.credentials.get({ publicKey: { challenge: rnd(), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: unb64u(f.id) }], userVerification: 'required', timeout: 60000 } });
+  } catch (e) { $('loginErr').textContent = BIO + ' 驗證沒有通過，可以再試一次或用密碼登入'; return; }
+  try { await login(f.uid, f.code, true); }
+  catch (e) { if (/密碼|查無|不能登入/.test(e.message)) { store.del('ic_face'); renderFaceBtn(); } $('loginErr').textContent = e.message + (/密碼/.test(e.message) ? '（密碼已變更，請用新密碼登入後重新開啟 ' + BIO + '）' : ''); }
+}
+function renderFaceBtn() { const f = getFace(); $('btnFace').classList.toggle('hide', !f); if (f) $('btnFace').textContent = '🙂 使用 ' + BIO + ' 登入（' + (f.name || f.uid) + '）'; }
+$('btnFace').onclick = faceLogin;
+async function renderFaceRow() {
+  const ok = await faceAvailable(); const f = getFace(); const on = f && f.uid === S.uid;
+  $('btnFaceSet').disabled = !ok; $('btnFaceSet').textContent = !ok ? '不支援' : on ? '關閉' : '開啟';
+  $('faceNote').textContent = !ok ? '這支手機或瀏覽器不支援' : on ? '已開啟：下次打開用 ' + BIO + ' 一下就登入' : '開啟後，登入過期時用 ' + BIO + ' 就能登入，不用打密碼';
+}
+// 在密碼欄按 Enter 會自動送出表單（觸發「登入」），不用另外處理
 $('lnkForgot').onclick = (e) => { e.preventDefault(); const b = $('forgotBox'); b.classList.toggle('hide'); if (!b.classList.contains('hide')) { $('fgUid').value = $('inUid').value.trim(); $('fgUid').focus(); } };
 $('fgSend').onclick = async () => {
   $('fgSend').disabled = true; $('fgMsg').textContent = '';
@@ -332,7 +370,7 @@ $('btnStart').onclick = () => {
 $('btnCode').onclick = async () => {
   const nc = prompt('輸入新的密碼（至少 4 個字，大小寫有分）');
   if (!nc) return;
-  try { await api('c_setcode', { newCode: nc }); S.code = nc.trim(); if (store.get('ic_code')) store.set('ic_code', S.code); $('acctMsg').textContent = '密碼已變更'; }
+  try { await api('c_setcode', { newCode: nc }); S.code = nc.trim(); if (store.get('ic_code')) store.set('ic_code', S.code); { const f = getFace(); if (f && f.uid === S.uid) { f.code = S.code; store.set('ic_face', JSON.stringify(f)); } } $('acctMsg').textContent = '密碼已變更'; }
   catch (e) { $('acctMsg').textContent = e.message; }
 };
 
@@ -368,6 +406,12 @@ function renderLine() {
   $('btnLine').textContent = me.line ? '解除' : '綁定';
   $('lineNote').textContent = !on && !me.line ? '管理員還沒設定 LINE 官方帳號' : me.line ? '✅ 已綁定' + (me.lineName ? '：' + me.lineName : '') + '。有人呼叫你時，LINE 會通知你' : '有人呼叫你時，也用 LINE 傳訊息通知（所有手機都會響）';
 }
+$('btnFaceSet').onclick = async () => {
+  const f = getFace();
+  if (f && f.uid === S.uid) { store.del('ic_face'); toast('已關閉 ' + BIO + ' 登入'); return renderFaceRow(); }
+  try { await faceEnable(); toast('✅ 已開啟 ' + BIO + ' 登入'); } catch (e) { toast(BIO + ' 設定沒有完成：' + (e.name === 'NotAllowedError' ? '你取消了或沒有通過驗證' : e.message)); }
+  renderFaceRow();
+};
 $('btnLine').onclick = async () => {
   const me = S.info.me;
   if (me.line) {
@@ -1101,6 +1145,8 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   const u = store.get('ic_uid'), c = store.get('ic_code'), exp = +store.get('ic_exp') || 0;
   if (u && c && exp && Date.now() > exp) { store.del('ic_code'); store.del('ic_exp'); $('loginErr').textContent = '登入已超過 24 小時，請重新登入'; $('inUid').value = u; }
   else if (u && c) { try { const keep = exp; await login(u, c, !exp); if (keep) store.set('ic_exp', String(keep)); return; } catch (e) { if (e.message !== 'Failed to fetch') store.del('ic_code'); $('loginErr').textContent = e.message; } }
+  renderFaceBtn();
+  if (getFace() && !store.get('ic_code')) $('inUid').value = getFace().uid;
   show('vLogin');
 })();
 </script>
