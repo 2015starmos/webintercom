@@ -1046,6 +1046,11 @@ if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message',
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 (async () => {
   try { S.cfg = await api('c_config'); } catch (e) { S.cfg = {}; }
+  // 從 LINE「接聽」打開：用連結裡的一次性憑證自動登入（瀏覽器或主畫面 App 哪個開都可以）
+  if (params.get('t')) {
+    try { const r = await api('c_tokenlogin', { t: params.get('t') }); if (store.get('ic_uid') !== r.uid || !store.get('ic_code')) { store.set('ic_uid', r.uid); store.set('ic_code', r.code); store.set('ic_exp', String(Date.now() + 24 * 3600 * 1000)); } }
+    catch (e) { $('loginErr').textContent = e.message; }
+  }
   const u = store.get('ic_uid'), c = store.get('ic_code'), exp = +store.get('ic_exp') || 0;
   if (u && c && exp && Date.now() > exp) { store.del('ic_code'); store.del('ic_exp'); $('loginErr').textContent = '登入已超過 24 小時，請重新登入'; $('inUid').value = u; }
   else if (u && c) { try { const keep = exp; await login(u, c, !exp); if (keep) store.set('ic_exp', String(keep)); return; } catch (e) { if (e.message !== 'Failed to fetch') store.del('ic_code'); $('loginErr').textContent = e.message; } }
