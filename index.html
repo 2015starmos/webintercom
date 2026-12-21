@@ -224,7 +224,7 @@
       </div>
       <button class="ptt" id="btnTalk"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg><span id="talkText">按住說話</span><small id="talkSub"></small></button>
       <button id="btnKey" aria-pressed="false" class="row between"><span>耳機按鍵說話（按一下開麥、再按一下關）</span><b id="keyText">關</b></button>
-      <div class="row between"><span>麥克風靈敏度<small class="muted" style="display:block">小聲說話也要讓對方聽清楚，選「高」或「很高」</small></span><select id="selBoost" style="width:auto"><option value="1">標準</option><option value="2">高</option><option value="3.5">很高</option></select></div>
+      <div class="row between"><span>麥克風靈敏度<small class="muted" style="display:block">戴 AirPods／藍牙耳機請用「標準」。用手機麥克風、說話很小聲時才選「高」</small></span><select id="selBoost" style="width:auto"><option value="1">標準（建議）</option><option value="2">高</option><option value="3.5">很高</option></select></div>
       <button id="btnWake" aria-pressed="true" class="row between"><span>螢幕保持亮著（不會自動鎖屏，才不會斷線）</span><b id="wakeText">開</b></button>
       <div class="muted" style="font-size:13px">沒按「離開通話」前，關掉或被系統關掉的 App 再打開會自動回到通話，隨時可以被呼叫。</div>
     </div>
@@ -491,7 +491,7 @@ async function getMic() {
   return s;
 }
 /* 麥克風 → 放大 → 壓縮（小聲變大聲、大聲不爆音）→ 送出去的聲音。分析器接在處理後，所以「我的音量」就是對方聽到的大小 */
-S.boost = +(store.get('ic_boost') || 2);
+S.boost = +(store.get('ic_boost2') || 1); // 預設「標準」：直接送原本的麥克風，AirPods／藍牙耳機最穩
 function wireMic() {
   try { S.micSrc && S.micSrc.disconnect(); } catch (e) {}
   S.micSrc = S.ctx.createMediaStreamSource(S.local);
@@ -504,14 +504,18 @@ function wireMic() {
     S.sidetone = S.ctx.createGain(); S.sidetone.gain.value = 0; S.sidetone.connect(S.ctx.destination);
     S.boostGain.connect(S.comp); S.comp.connect(S.txDest); S.comp.connect(S.micAnalyser); S.comp.connect(S.sidetone);
   }
-  S.boostGain.gain.value = S.boost;
+  S.boostGain.gain.value = APPLE_MOBILE ? 1 : S.boost; // iPhone 不放大，「我的音量」就是實際送出的大小
   S.micSrc.connect(S.boostGain);
   if (S.ctx.onstatechange == null) S.ctx.onstatechange = () => { if (S.peer && S.ctx.state !== 'running') setTimeout(() => S.ctx.resume().catch(() => {}), 300); if (S.peer) applyTalk(); };
 }
-/* 要送出去的音軌：靈敏度「標準」或聲音引擎還沒啟動時，用原本的麥克風；否則用放大後的 */
+/* 要送出去的音軌。
+   iPhone／iPad：一律送原本的麥克風。iPhone 戴 AirPods 時，經過網頁放大處理的聲音送出去會變成沒聲音，
+   所以 iPhone 改用系統內建的自動音量（autoGainControl），不另外放大。
+   Android、電腦：靈敏度選「高／很高」時送放大後的聲音。 */
+const APPLE_MOBILE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function txTrack() {
   const raw = S.local && S.local.getAudioTracks()[0];
-  if (S.boost > 1 && S.txDest && S.ctx && S.ctx.state === 'running') return S.txDest.stream.getAudioTracks()[0] || raw;
+  if (!APPLE_MOBILE && S.boost > 1 && S.txDest && S.ctx && S.ctx.state === 'running') return S.txDest.stream.getAudioTracks()[0] || raw;
   return raw;
 }
 /* 沒有點過畫面時，手機不讓網頁出聲：蓋一層「點一下開始聽到聲音」 */
@@ -1226,7 +1230,8 @@ $('btnBc').onclick = async () => {
   } catch (e) { err(e.message); }
 };
 $('selBoost').value = String(S.boost);
-$('selBoost').onchange = (e) => { S.boost = +e.target.value; store.set('ic_boost', String(S.boost)); if (S.boostGain) S.boostGain.gain.value = S.boost; applyTalk(); toast('麥克風靈敏度：' + e.target.selectedOptions[0].text); };
+if (APPLE_MOBILE) { $('selBoost').disabled = true; $('selBoost').innerHTML = '<option>自動</option>'; $('selBoost').closest('.row').querySelector('small').textContent = 'iPhone 使用系統內建的自動音量（戴 AirPods 時最穩定），不能另外調整'; }
+$('selBoost').onchange = (e) => { S.boost = +e.target.value; store.set('ic_boost2', String(S.boost)); if (S.boostGain) S.boostGain.gain.value = APPLE_MOBILE ? 1 : S.boost; applyTalk(); toast('麥克風靈敏度：' + e.target.selectedOptions[0].text); };
 $('btnFixAudio').onclick = () => audioRecover('');
 $('btnLeave').onclick = leave;
 async function leave() {
